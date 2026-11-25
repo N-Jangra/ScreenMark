@@ -10,6 +10,7 @@ import android.webkit.WebView;
 
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.WebViewListener;
+import com.cuemark.shared.RustDataCorePlugin;
 import androidx.lifecycle.Lifecycle;
 
 public class MainActivity extends BridgeActivity {
@@ -29,6 +30,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(ScrollbarControlPlugin.class);
         registerPlugin(WidgetPlugin.class);
         registerPlugin(LaunchStatePlugin.class);
+        registerPlugin(RustDataCorePlugin.class);
         super.onCreate(savedInstanceState);
         // Android may kill the process when its task is dismissed from
         // Recents without calling onDestroy(). A task restored after ordinary

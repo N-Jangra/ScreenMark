@@ -1,6 +1,8 @@
 (() => {
   "use strict";
 
+  const MAX_TIMEOUT_DELAY = 0x7fffffff;
+
   const config = window.APP_CONFIG;
   // Ask Chromium to protect this origin's IndexedDB from routine storage
   // pressure eviction. Portable exports remain necessary for uninstall or a
@@ -17,7 +19,7 @@
   const navKeys = navItems.map(item => item.key);
   const prefsDefaults = {
     splashStyle: "a", splashSize: 100, splashName: false,
-    theme: "system", textSize: "normal", dateFormat: "auto", imageStorage: "all", libraryMemory: "auto", reduceMotion: false, animationSpeed: "fast", pageTransition: "slide", sheetAnimation: "slide", pressEffect: "shrink", progressAnimation: true, progressStyle: "smooth", skeletonShimmer: true, placeholderAnimation: "shimmer", mainColor: "default", accentColorDefaultVersion: 2,
+    theme: "system", textSize: "normal", dateFormat: "auto", imageStorage: "all", imageCacheMaxEntries: 12000, libraryMemory: "auto", reduceMotion: false, animationSpeed: "fast", pageTransition: "slide", sheetAnimation: "slide", pressEffect: "shrink", progressAnimation: true, progressStyle: "smooth", skeletonShimmer: true, placeholderAnimation: "shimmer", mainColor: "default", accentColorDefaultVersion: 2,
     profileCoverSource: "both", profileCoverMode: "random", profileCoverInterval: "visit", profileAvatarSource: "custom", profileAvatarMode: "random", profileAvatarInterval: "visit", profileAvatarPinned: "", profileCoverPinned: "", profileAvatarPinnedImage: "", profileCoverPinnedImage: "", showSidebar: true, showScrollbars: false, bottomBarStyle: "icon-color", bottomBarLabels: "icons-labels", bottomBarBackground: "solid", bottomBarTransparency: 100, navIcons: { discover: "bookmark", "series-watchlist": "tv", "movie-watchlist": "clapperboard", profile: "user-round" },
     navBar: { order: navKeys, visible: { "series-watchlist": true, "movie-watchlist": true, discover: true, profile: true } },
     metadataSourceOrder: ["tvmaze", "imdb", "omdb", "tvdb", "tmdb", "rottentomatoes", "anilist", "kitsu", "jikan"], customSources: [],
@@ -124,6 +126,8 @@
     } catch (_) {}
   };
   applyLibraryMemoryThreshold(prefs.libraryMemory);
+  // Native Rust is an optional bounded cache only; IndexedDB remains durable.
+  Promise.resolve(window.SplitAppRustDataCore?.configure(prefs.libraryMemory)).catch(error => recordLog("warning", `Could not configure the native detail cache: ${error?.message || error}`));
   const migrateAccentColorDefault = Number(storedPreferences.accentColorDefaultVersion) < 2;
   if (migrateAccentColorDefault && (!storedPreferences.mainColor || storedPreferences.mainColor === "#6366f1")) prefs.mainColor = "default";
   const motionIsReduced = () => Boolean(prefs.reduceMotion) || prefs.animationSpeed === "off" || Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
@@ -223,6 +227,7 @@
   const legacyDashboardSettingsRoute = initialRoute[0] === "settings" && initialRoute[1] === "dashboard";
   let settingsGroup = page === "settings" ? (legacyExploreRoute ? "metadata-sources" : (legacyDashboardSettingsRoute || initialRoute[1] === "nav-layout") ? null : initialRoute[1] === "manage-backups" ? "backups" : initialRoute[1] || null) : null;
   let settingsParam = initialRoute[0] === "settings" ? new URLSearchParams(initialHashQuery).get("id") || "" : "", settingsFrom = "", renderedSettingsGroup;
+  let syncCategory = new URLSearchParams(initialHashQuery).get("category") === "movie" ? "movie" : "series";
   const statsSections = [];
   const normalizeStatsSection = section => section === "playtime" ? "watchtime" : section === "breakdown" ? "library" : section;
   let statsSubpage = page === "statistics" && statsSections.includes(initialRoute[1]) ? normalizeStatsSection(initialRoute[1]) : "";
@@ -233,7 +238,8 @@
   let discoverQuery = "";
   let addMetadataQuery = "";
   let timelineFilter = "all", timelineSearch = "", timelineMonth = "", timelineYear = "", timelineFrom = "", timelineTo = "";
-  let profileCollectionSort = "alpha", profileStatusFilter = "all", profileGenreFilter = "all", profileStatusGroups = false;
+  let profileCollectionSort = "alpha", profileStatusFilter = "all", profileGenreFilter = "all", profileYearFilter = "all", profileSourceFilter = "all", profileStatusGroups = false;
+  let favoritePickerRoute = "";
   let watchlistTab = "watchlist";
   let watchlistViews = { series: "list", movie: "list" };
   let watchlistSwipe = null;
@@ -343,16 +349,17 @@
     return value;
   }
   function imageMarkup(item, source, alt = "", fallback = "", className = "", episode = null, cacheOwner = item) {
+    const localOnly = arguments[7] === true;
     const remoteArtwork = /^https:\/\//i.test(String(source || ""));
     const artworkEntry = remoteArtwork ? (window.SplitAppBackend?.artworkCacheEntries?.(cacheOwner) || []).find(row => row.signature === source) : null;
     const localCacheKey = episode?.id != null ? episodeThumbKeyOf(cacheOwner, episode.id) : artworkEntry?.key || thumbKeyOf(cacheOwner || {});
-    const localCacheSignature = episode?.id != null ? String(source || "") : artworkEntry?.signature || thumbSigOf(cacheOwner || {});
-    const useLocalThumb = Boolean(cacheOwner?.id && nativeAndroid && remoteArtwork);
+    const localCacheSignature = episode?.id != null ? String(source || "") : artworkEntry?.cacheSignature || artworkEntry?.signature || thumbSigOf(cacheOwner || {});
+    const useLocalThumb = Boolean(cacheOwner?.id && remoteArtwork && (nativeAndroid || localOnly));
     if (!source && !useLocalThumb) return fallback;
-    const sized = className === "detail-image" || !item ? source : smallArt(source); // landscape / hero art (no item) keeps full size
+    const sized = ["detail-image", "detail-art-image", "episode-art-image"].includes(className) || !item ? source : smallArt(source); // detail and landscape art keep its source rendition
     const fullAttr = sized && sized !== source ? ` data-full-src="${esc(source)}"` : "";
     const imageSource = useLocalThumb
-      ? `data-deferred-image data-local-item-id="${esc(cacheOwner.id)}"${episode?.id != null ? ` data-local-episode-id="${esc(episode.id)}"` : ""} data-local-cache-key="${esc(localCacheKey)}" data-local-cache-signature="${esc(localCacheSignature)}" data-lazy-src="${esc(sized || "")}"${fullAttr}`
+      ? `data-deferred-image${localOnly ? ' data-local-only="true"' : ""} data-local-item-id="${esc(cacheOwner.id)}"${episode?.id != null ? ` data-local-episode-id="${esc(episode.id)}"` : ""} data-local-cache-key="${esc(localCacheKey)}" data-local-cache-signature="${esc(localCacheSignature)}" data-lazy-src="${esc(sized || "")}"${fullAttr}`
       : `src="${esc(sized)}"${fullAttr}`;
     const placeholder = useLocalThumb ? fallback : fallback.replace(/^(<[a-z][\w-]*)(?=[\s>])/i, "$1 hidden");
     return `<img ${imageSource}${useLocalThumb ? ' style="visibility:hidden"' : ""}${className ? ` class="${esc(className)}"` : ""} alt="${esc(alt)}" loading="lazy" decoding="async" onerror="if(this.dataset.fullSrc&&!this.dataset.fullTried){this.dataset.fullTried=1;this.src=this.dataset.fullSrc;return}this.hidden=true;this.style.visibility="";if(this.nextElementSibling)this.nextElementSibling.hidden=false">${placeholder}`;
@@ -562,7 +569,7 @@
   //   persist({ removed: [id] })   delete those titles
   //   persist({ meta: true })      preferences and history only
   // Bursts are coalesced into one write ~250ms after the last change.
-  let persistTimer = 0, persistWaiters = [], persistFull = false;
+  let persistTimer = 0, persistWaiters = [], persistFull = false, persistUrgent = false;
   const persistIds = new Set(), persistRemoved = new Set();
   const achievementAwardsKey = `${storageKey}_achievement_ranks_v1`;
   let achievementAwardsReady = false, achievementAwardQueue = [], achievementAwardVisible = false;
@@ -614,6 +621,7 @@
     if (scope && typeof scope === "object") {
       (scope.ids || []).forEach(id => persistIds.add(String(id)));
       (scope.removed || []).forEach(id => persistRemoved.add(String(id)));
+      if (scope.urgent) persistUrgent = true;
     } else persistFull = true;
     const promise = new Promise(resolve => persistWaiters.push(resolve));
     clearTimeout(persistTimer);
@@ -642,8 +650,8 @@
     clearTimeout(persistTimer); persistTimer = 0;
     const waiters = persistWaiters; persistWaiters = [];
     if (!waiters.length) return;
-    const scope = persistFull ? { full: true } : { ids: [...persistIds], removed: [...persistRemoved] };
-    persistFull = false; persistIds.clear(); persistRemoved.clear();
+    const scope = { ...(persistFull ? { full: true } : { ids: [...persistIds], removed: [...persistRemoved] }), urgent: persistUrgent };
+    persistFull = false; persistUrgent = false; persistIds.clear(); persistRemoved.clear();
     const finish = () => waiters.forEach(resolve => resolve());
     try {
       const changedItems = scope && typeof scope === "object" && scope.ids?.length
@@ -955,14 +963,20 @@
       setupState.mode = String(next).startsWith("movie") ? "favorites-movie" : "favorites-series"; setupStarted = false; next = "setup";
     }
     if (String(next).split("/")[0] !== "setup") setupState.mode = "";
+    const previousPage = page;
     const [nextPage, nextSection] = String(next).split("/");
+    if (previousPage === "details" && nextPage !== "details" && detailItemId != null) {
+      const detailId = String(detailItemId), full = hydratedDetails.get(detailId);
+      if (full) scheduleHydratedDetailRelease(detailId, full);
+    }
+    const returningToDiscover = previousPage === "details" && nextPage === "discover" && detailReturnPage === "discover";
     page = hasPage(nextPage) ? nextPage : "discover";
     achievementId = page === "achievements" ? nextSection || "" : "";
     statusName = page === "status" ? decodeURIComponent(nextSection || "") : "";
     if (page !== "discover") { discoverAbortController?.abort(); discoverAbortController = null; suggestionsAbortController?.abort(); suggestionsAbortController = null; suggestionsPendingKey = ""; suggestionsRequest++; }
     if (page === "series-watchlist" || page === "movie-watchlist") watchlistTab = "watchlist";
     statsSubpage = page === "statistics" && statsSections.includes(nextSection) ? normalizeStatsSection(nextSection) : "";
-    if (page !== "discover" && !(page === "details" && detailReturnPage === "discover")) { discoverSource = ""; discoverQuery = ""; discoverRequestId++; discoverCache = null; }
+    if (page !== "discover" && !(page === "details" && detailReturnPage === "discover") && !returningToDiscover) { discoverSource = ""; discoverQuery = ""; discoverRequestId++; discoverCache = null; }
     if (page !== "add") { addMetadataQuery = ""; addMetadataRequestId++; entryDraftId = null; }
     if (page !== "details") clearDetailStack();
     if (page !== "settings") settingsGroup = null;
@@ -987,6 +1001,15 @@
     window.scrollTo({ top, behavior: "auto" });
     if (top) requestAnimationFrame(() => window.scrollTo({ top, behavior: "auto" }));
   };
+  function renderKeepingCollectionScroll() {
+    const preserve = ["series", "movies", "series-favorites", "movie-favorites"].includes(page);
+    const top = preserve ? Math.max(0, Number(window.scrollY) || 0) : 0;
+    render();
+    if (preserve && top > 0) requestAnimationFrame(() => requestAnimationFrame(() => {
+      window.scrollTo({ top, behavior: "instant" });
+      scheduleVirtualUpdate();
+    }));
+  }
   const slugOf = text => String(text || "").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "title";
   // details?id=<uuid> for library titles, details/<source>/<id>/<name> for Discover/Explore previews; &ref= adds the open cast/character/episode page.
   function detailRoute() {
@@ -1043,7 +1066,7 @@
     }
     const parentForRef = detailRef?.type === "episode" ? itemById(String(detailItemId)) : null;
     const refItem = parentForRef?.category === "series" && (parentForRef.cachedDetails?.sections || []).some(section => section.kind === "episodes" && (section.items || []).some(row => String(row.id) === String(detailRef.id) || String(row.ref?.id) === String(detailRef.id))) ? parentForRef : null;
-    return { setup: setupState, statsSubpage, statsCategory, statsActivityDate, statsRange, profileCollectionSort, profileStatusFilter, profileGenreFilter, profileStatusGroups, achievementId, statusName, libraryLoading: !libraryRestoreComplete, watchlistTab, watchlistView: currentWatchlistView(), setupDownloads: [...setupDownloads.values()], setupDownloadsPaused, setupDownloadProgress: setupDownloadProgress([...setupDownloads.values()]), metadataSyncState, metadataSyncCounts: page === "sync" ? syncCounts() : null, changeLog, history, trashRows: page === "settings" && settingsGroup === "trash" ? readTrash() : [], logQuery, logFrom, logTo, historyQuery, historyFrom, historyTo, timelineFrom, timelineTo, dataRevision: localMutationRevision, itemById, libraryBytes: page === "settings" ? estimateLibraryBytes() : 0, config, prefs, items, logEntries, roles, trackedStatuses, statusIcon, discoverCategory: currentDiscoverCategory(), discoverQuery, addMetadataQuery, settingsGroup, settingsParam, settingsFrom, discoverSource, timelineFilter, timelineSearch, timelineMonth, timelineYear, detailItemId, detailPreview, detailEditMode, editingItem: itemById(String(entryDraftId)) || null, addReturnPage, navItems, metadataSourceFilter, titleIdentity,
+    return { setup: setupState, statsSubpage, statsCategory, statsActivityDate, statsRange, profileCollectionSort, profileStatusFilter, profileGenreFilter, profileYearFilter, profileSourceFilter, profileStatusGroups, favoritePickerRoute, achievementId, statusName, libraryLoading: !libraryRestoreComplete, watchlistTab, watchlistView: currentWatchlistView(), setupDownloads: [...setupDownloads.values()], setupDownloadsPaused, setupDownloadProgress: setupDownloadProgress([...setupDownloads.values()]), metadataSyncState, metadataSyncCounts: page === "sync" ? syncCounts() : null, syncCategory, changeLog, history, trashRows: page === "settings" && settingsGroup === "trash" ? readTrash() : [], logQuery, logFrom, logTo, historyQuery, historyFrom, historyTo, timelineFrom, timelineTo, dataRevision: localMutationRevision, itemById, libraryBytes: page === "settings" ? estimateLibraryBytes() : 0, config, prefs, items, logEntries, roles, trackedStatuses, statusIcon, discoverCategory: currentDiscoverCategory(), discoverQuery, addMetadataQuery, settingsGroup, settingsParam, settingsFrom, discoverSource, timelineFilter, timelineSearch, timelineMonth, timelineYear, detailItemId, detailPreview, detailEditMode, editingItem: itemById(String(entryDraftId)) || null, addReturnPage, navItems, metadataSourceFilter, titleIdentity,
       detailData, detailError, detailLoading, detailReturnPage, detailRef, detailRefOffset, refData, refLoading, refError, detailStackSize: detailStack.length, detailTab, detailSeason, detailCastOnline, detailCastSections: castCache.get(castKeyNow()) || [], detailCastLoading: castState.loading && castState.key === castKeyNow(), detailCastError: castState.key === castKeyNow() ? castState.error : "", refItem, statusOptions, protectedStatuses: PROTECTED_STATUSES, category, labelCategory, defaultStatus, esc, imageMarkup,
       isLocalImageUrlAvailable: localImageUrlAvailable, safeLucideName };
   }
@@ -1409,6 +1432,8 @@
   }
   const deferredQueue = [];
   let deferredTimer = 0, deferredDrain = null, deferredObserver = null;
+  let startupArtRepairActivityAt = Date.now();
+  ["pointerdown", "touchstart", "keydown", "scroll"].forEach(type => window.addEventListener(type, () => { startupArtRepairActivityAt = Date.now(); }, { passive: true, capture: true }));
   const contentObservers = new Map();
   function syncRatingsLayoutControls(rating, layout, automatic) {
     rating.querySelectorAll("[data-ratings-layout]").forEach(button => {
@@ -1534,9 +1559,13 @@
   function finishDeferredImage(image, source) {
     if (!image?.isConnected) return;
     delete image.dataset.localItemId; delete image.dataset.lazySrc;
+    if ((image.dataset.localOnly === "true" || !navigator.onLine) && /^https?:\/\//i.test(String(source || ""))) source = "";
     if (/^http:\/\//i.test(String(source || ""))) source = "";
     const detailTrigger = image.closest("[data-detail-image-src]");
-    if (detailTrigger && source) detailTrigger.dataset.detailImageSrc = source;
+    if (detailTrigger) {
+      if (source) detailTrigger.dataset.detailImageSrc = source;
+      else delete detailTrigger.dataset.detailImageSrc;
+    }
     if (source) {
       const reveal = () => { image.hidden = false; image.style.visibility = ""; if (image.nextElementSibling) image.nextElementSibling.hidden = true; };
       image.addEventListener("load", reveal, { once: true });
@@ -1555,15 +1584,58 @@
         const cached = await cachedThumbUrls(batch.map(record => [record.key, record.signature]));
         const slow = [];
         for (const record of batch) {
-          if (!record.image.isConnected) continue;
+        if (!record.image.isConnected) continue;
+          const localOnly = record.image.dataset.localOnly === "true";
           if (record.image.dataset.customCover) { finishDeferredImage(record.image, record.image.dataset.customCover); continue; }
           const hit = cached.get(record.key);
           if (hit) finishDeferredImage(record.image, hit);
-          else if (/^https?:/i.test(record.online) && navigator.onLine) finishDeferredImage(record.image, record.online); // not cached yet: online straight away
+          // Never hold a visible poster blank while Android's Storage Access
+          // Framework walks the selected folder. IndexedDB hits are handled
+          // above; when one is missing, paint the online copy immediately and
+          // let the background thumbnail fill restore the local cache. Offline
+          // and local-only profile pickers still resolve strictly from device
+          // storage below.
+          else if (!localOnly && /^https?:/i.test(record.online) && navigator.onLine) finishDeferredImage(record.image, record.online);
           else slow.push(record);
         }
+        // Episode card art is keyed by its title and episode ID, but older
+        // cache rows or folder-only copies may only be addressable by source
+        // URL. Recover those locally before letting the browser try the URL.
+        const episodeRecords = slow.filter(record => record.episodeId);
+        if (episodeRecords.length) {
+          const recovered = await mapPool(episodeRecords, 4, async record => {
+            try {
+              const saved = await window.SplitAppBackend?.loadItemImages?.(record.item, { source: record.online });
+              const keys = [`imageUrl:${record.online}`, `cachedDetails.episodesById.${record.episodeId}.image`];
+              const image = keys.map(key => saved?.[key]).find(value => /^(?:data:image\/|blob:)/i.test(String(value || "")));
+              return [record, image || ""];
+            } catch (_) { return [record, ""]; }
+          });
+          for (const [record, image] of recovered) {
+            finishDeferredImage(record.image, image || (navigator.onLine && record.image.dataset.localOnly !== "true" ? record.online : ""));
+          }
+          for (let index = slow.length - 1; index >= 0; index--) if (slow[index].episodeId) slow.splice(index, 1);
+        }
+        const localOnlyRecords = slow.filter(record => record.image.dataset.localOnly === "true");
+        for (const record of localOnlyRecords) {
+          let local = "";
+          try {
+            // Profile editor images can be any locally saved gallery or episode
+            // still, not only a title's poster/backdrop. Resolve just the
+            // selected URL so large episode collections are never materialized.
+            const saved = await window.SplitAppBackend?.loadItemImages?.(record.item, { source: record.online });
+            const landscape = record.image.dataset.artMode === "landscape";
+            const preferred = landscape
+              ? ["imageUrl:" + record.online, "cachedDetails.landscapeImage", "cachedDetails.backgroundImage", "backdrop"]
+              : ["imageUrl:" + record.online, "image", "cachedDetails.portraitImage", "cachedDetails.image"];
+            local = preferred.map(key => saved?.[key]).find(value => /^(?:data:image\/|blob:)/i.test(String(value || ""))) || "";
+          } catch (_) {}
+          finishDeferredImage(record.image, local);
+        }
+        for (let index = slow.length - 1; index >= 0; index--) if (slow[index].image.dataset.localOnly === "true") slow.splice(index, 1);
+        if (!slow.length) continue;
         const folderBacked = slow.filter(record => !record.episodeId && record.key === thumbKeyOf(record.item));
-        if (!folderBacked.length || typeof hydrate !== "function") { slow.forEach(record => finishDeferredImage(record.image, record.online)); continue; }
+        if (!folderBacked.length || typeof hydrate !== "function") { slow.forEach(record => finishDeferredImage(record.image, navigator.onLine && record.image.dataset.localOnly !== "true" ? record.online : "")); continue; }
         for (let index = slow.length - 1; index >= 0; index--) if (!slow[index].image.isConnected) slow.splice(index, 1);
         const records = slow.filter(record => !record.episodeId);
         if (!records.length) continue;
@@ -1571,10 +1643,10 @@
         try { await hydrate(clones); } catch (error) { recordLog("warning", `Could not load saved artwork: ${error?.message || error}`); }
         records.forEach((record, index) => {
           const local = clones[index].localThumbnailData;
-          finishDeferredImage(record.image, local || record.online);
+          finishDeferredImage(record.image, local || (navigator.onLine && record.image.dataset.localOnly !== "true" ? record.online : ""));
           if (local) dataUrlToBlob(local).then(blob => blob && window.SplitAppIDB?.putThumbs?.([[record.key, record.signature, blob]])).catch(() => {});
         });
-        slow.filter(record => record.episodeId).forEach(record => finishDeferredImage(record.image, record.online));
+        slow.filter(record => record.episodeId).forEach(record => finishDeferredImage(record.image, navigator.onLine && record.image.dataset.localOnly !== "true" ? record.online : ""));
       }
     })().finally(() => { deferredDrain = null; });
     return deferredDrain;
@@ -1583,14 +1655,14 @@
     if (!image?.isConnected || image.hasAttribute("src")) return;
     const item = image.dataset.localItemId && itemById(image.dataset.localItemId);
     const online = image.dataset.lazySrc || "";
-    if (!item) { finishDeferredImage(image, online); return; }
+    if (!item) { finishDeferredImage(image, navigator.onLine ? online : ""); return; }
     if (image.dataset.customCover) { finishDeferredImage(image, image.dataset.customCover); return; }
     const episodeId = image.dataset.localEpisodeId || "";
     const key = image.dataset.localCacheKey || (episodeId ? episodeThumbKeyOf(item, episodeId) : thumbKeyOf(item));
     const signature = image.dataset.localCacheSignature || (episodeId ? online : thumbSigOf(item));
     const warm = thumbUrlCache.get(`${key}|${signature}`);
     if (warm) { finishDeferredImage(image, warm); return; }
-    if (deferredQueue.length >= 256) { finishDeferredImage(image, online); return; }
+    if (deferredQueue.length >= 256) { finishDeferredImage(image, navigator.onLine && image.dataset.localOnly !== "true" ? online : ""); return; }
     deferredQueue.push({ item, image, online, key, signature, episodeId });
     if (!deferredTimer) deferredTimer = setTimeout(() => { deferredTimer = 0; drainDeferredImages(); }, 0);
   }
@@ -1702,6 +1774,7 @@
     const pageHtml = nextHtml ?? window.SplitAppPages[page](pageContext());
     lastPageHtml = STABLE_RENDER_PAGES.has(page) ? pageHtml : ""; lastPageHtmlRoute = STABLE_RENDER_PAGES.has(page) ? route : "";
     content.innerHTML = pageHtml;
+    if (page === "profile" || page === "profile-cover") hydrateProfileArt(content);
     if (page === "setup") { const grid = $("#setup-grid"); if (grid) routeRemoteImages(grid); }
     if (["series", "movies", "series-favorites", "movie-favorites"].includes(page)) trackPosterLoading(content);
     if (page === "details") { prioritizeVisibleDetailImages(content); if (detailTab === "cast" && !detailRef && content.querySelector("[data-cast-lazy]")) Promise.resolve().then(() => loadDetailCast()); }
@@ -1964,6 +2037,7 @@
     content.querySelectorAll("[data-backup-folder-action]").forEach(button => button.addEventListener("click", event => {
       event.preventDefault(); event.stopPropagation();
       if (button.dataset.backupFolderAction === "choose") chooseBackupDatabaseFolder();
+      else if (button.dataset.backupFolderAction === "repair") repairSavedFolderImages(button);
       else refreshBackupFolderStatus();
     }));
     content.querySelectorAll("[data-storage-action]").forEach(button => button.addEventListener("click", event => {
@@ -1972,10 +2046,18 @@
     }));
     content.querySelectorAll("[data-metadata-sync-action]").forEach(button => button.addEventListener("click", event => {
       event.preventDefault(); event.stopPropagation();
-      if (button.dataset.metadataSyncAction === "start") syncMetadataNow();
-      else if (button.dataset.metadataSyncAction === "retry") retryMetadataSync(button.dataset.id || null);
-      else if (button.dataset.metadataSyncAction === "clear") clearMetadataSyncState();
+      if (button.dataset.metadataSyncAction === "start") startMetadataSync(null, false, button.dataset.scope || "needed", false, false, button.dataset.category || "all");
+      else if (button.dataset.metadataSyncAction === "retry") retryMetadataSync(button.dataset.id || null, button.dataset.category || "all");
+      else if (button.dataset.metadataSyncAction === "clear") clearMetadataSyncState(button.dataset.category || "all");
+      else if (button.dataset.metadataSyncAction === "clear-updated") clearMetadataSyncEntries("updated", button.dataset.category || "all");
+      else if (button.dataset.metadataSyncAction === "clear-failed") clearMetadataSyncEntries("failed", button.dataset.category || "all");
       else if (button.dataset.metadataSyncAction === "toggle") setMetadataSyncPaused(!metadataSyncPaused);
+    }));
+    content.querySelectorAll("[data-sync-category]").forEach(button => button.addEventListener("click", event => {
+      event.preventDefault(); event.stopPropagation();
+      syncCategory = button.dataset.syncCategory === "movie" ? "movie" : "series";
+      window.history.replaceState({ ...(window.history.state || {}), page: "sync" }, "", `#sync?category=${syncCategory}`);
+      render();
     }));
     content.querySelectorAll("[data-setting-action]").forEach(button => button.addEventListener("click", event => {
       if (button.type === "file") return; // let the file picker open
@@ -2081,6 +2163,23 @@
     refreshSourceRegistry();
     normalizeNavigationPrefs();
   }
+  async function repairSavedFolderImages(button) {
+    const label = button?.querySelector("span");
+    if (button) button.disabled = true;
+    if (label) label.textContent = "Repairing…";
+    try {
+      const result = await window.SplitAppBackend.repairFolderArtwork(items, done => {
+        if (label?.isConnected) label.textContent = `Repairing ${done}/${items.length}…`;
+      });
+      if (label?.isConnected) label.textContent = "Repair saved images";
+      toast(`Checked ${result.repaired} title folders. Available offline artwork was linked.`);
+    } catch (error) {
+      toast(error.message || "Could not repair saved images.");
+    } finally {
+      if (button?.isConnected) button.disabled = false;
+      if (label?.isConnected) label.textContent = "Repair saved images";
+    }
+  }
   async function chooseBackupDatabaseFolder() {
     const button = $("[data-backup-folder-action=choose]");
     if (button) button.disabled = true;
@@ -2105,6 +2204,7 @@
     }
     if (kind === "images") {
       await window.SplitAppIDB?.clearThumbs?.().catch(() => {});
+      await window.SplitAppIDB?.clearDetailArtwork?.().catch(() => {});
     }
     if (kind === "temporary") {
       try { await window.Capacitor?.Plugins?.CacheManager?.clearWebViewCache?.(); } catch (_) {}
@@ -2304,7 +2404,7 @@
     if (prefs.backupBeforeDestructive) exportList({ silent: true });
     moveToTrash(item);
     recordLibraryChange("removed", `Deleted ${item.title}.`, [id]); items = items.filter(entry => entry.id !== id); itemIndexItems = null;
-    persist({ removed: [id] }); entryDraftId = null; goto(addReturnPage); toast("Entry deleted.");
+    await persist({ removed: [id], urgent: true }); entryDraftId = null; goto(addReturnPage); toast("Entry deleted.");
   }
   // ⋮ → Edit entry opens the title's details page in edit mode (same as its Edit button).
   function openEdit(id) { if (itemById(id)) openDetails(id, true); }
@@ -2492,7 +2592,7 @@
   // ---- Quick setup wizard ----
   const SETUP_DONE_KEY = `${storageKey}_setup_done`;
   const setupState = { mode: "", step: 0, query: "", rows: [], loading: false, error: "", selected: new Map(), picks: [new Map(), new Map(), new Map(), new Map()] };
-  let setupStarted = false, setupRequest = 0, setupSearchTimer = 0; const setupTrending = {};
+  let setupStarted = false, setupRequest = 0, setupSearchTimer = 0;
   const setupDone = () => { try { return localStorage.getItem(SETUP_DONE_KEY) === "1"; } catch (_) { return true; } };
   const markSetupDone = () => { try { localStorage.setItem(SETUP_DONE_KEY, "1"); } catch (_) {} };
   function beginSetup() {
@@ -2513,7 +2613,9 @@
       setupState.loading = false; setGrid(); return;
     }
     const withLibraryStatus = rows => window.SplitAppSetup.withLibraryStatus((rows || []).slice(0, 60), items, step.category);
-    if (!query && setupTrending[step.category]) { setupState.rows = withLibraryStatus(setupTrending[step.category]); setupState.loading = false; setGrid(); return; }
+    // Opening Quick Setup must not silently refresh a remote trending catalogue.
+    // Catalog searches stay behind the user's explicit query; the library itself remains local.
+    if (!query) { setupState.rows = []; setupState.loading = false; setGrid(); return; }
     if (prefs.metadataMode === "offline") { setupState.rows = []; setupState.loading = false; setupState.error = "Quick setup needs an internet connection."; setGrid(); return; }
     if (query) setupState.rows = [];
     setupState.loading = true; setGrid();
@@ -2534,12 +2636,6 @@
           }, () => request === setupRequest);
           if (request !== setupRequest) return;
         }
-      }
-      else {
-        const sections = await window.SplitAppDiscovery.trending(step.category, settings);
-        const seen = new Set(); rows = sections.flatMap(section => section.items || []);
-        rows = rows.filter(row => { const key = `${String(row.title).toLowerCase()}|${String(row.year || "").slice(0, 4)}`; return row.title && row.image && !seen.has(key) && seen.add(key); }).slice(0, 60);
-        if (rows.length) setupTrending[step.category] = rows;
       }
       if (request !== setupRequest) return;
       setupState.rows = withLibraryStatus((rows || []).filter(row => row.image));
@@ -2602,22 +2698,38 @@
     const mode = setupState.mode, target = mode === "favorites-movie" ? "movie-favorites" : "series-favorites";
     const added = save ? applySetupPicks() : 0;
     setupStarted = false; setupState.mode = "";
-    if (mode) { if (added) { favoritesSetupSkipped.add(target); toast(`Added ${added} ${added === 1 ? "favorite" : "favorites"}.`); goto(target, true); } else goto("profile"); return; }
+    if (mode) {
+      const destination = added ? target : "profile";
+      if (added) { favoritesSetupSkipped.add(target); toast(`Added ${added} ${added === 1 ? "favorite" : "favorites"}.`); }
+      // The favorites picker temporarily renders the setup page for a favorites
+      // route. Replace that temporary history entry so Back returns to where the
+      // picker was opened instead of reopening Quick Setup.
+      goto(destination, false); historyPush(true); return;
+    }
     markSetupDone();
     if (added) toast(`Added ${added} ${added === 1 ? "title" : "titles"} to your library.`);
     // A big pick list downloads for a while: show the progress and per-title status on the sync page.
     goto(added > 8 ? "sync" : "series-watchlist");
   }
   let suggestionsCache = null, suggestionsRequest = 0, suggestionsPendingKey = "", suggestionsAbortController = null;
-  async function loadDiscoverSuggestions() {
+  const discoverSuggestionsStorageKey = `${config.key}_discover_suggestions_v1`;
+  function readDiscoverSuggestions(key) {
+    try {
+      const cached = JSON.parse(localStorage.getItem(discoverSuggestionsStorageKey) || "null");
+      return cached?.key === key && cached.day === new Date().toDateString() && Array.isArray(cached.sections) ? cached.sections : null;
+    } catch (_) { return null; }
+  }
+  async function loadDiscoverSuggestions(forceRefresh = false) {
     const sourceKey = discoverSource, category = currentDiscoverCategory();
-    const cacheKey = `${sourceKey}|${category}|${new Date().toDateString()}`;
-    const cachedSections = suggestionsCache?.key === cacheKey ? suggestionsCache.sections : null;
+    const keyState = Object.keys(prefs.apiKeys || {}).filter(key => String(prefs.apiKeys[key] || "").trim()).sort().join(",");
+    const cacheKey = `${sourceKey}|${category}|${new Date().toDateString()}|${keyState}`;
+    const cachedSections = !forceRefresh && (suggestionsCache?.key === cacheKey ? suggestionsCache.sections : readDiscoverSuggestions(cacheKey));
+    if (cachedSections) suggestionsCache = { key: cacheKey, sections: cachedSections };
     const box = $("#discover-results"), empty = $("#discover-empty");
     if (!box) return;
     // render() can run repeatedly while the page is open. Reuse the active request
     // so each render does not start another full set of provider requests.
-    if (prefs.metadataMode !== "offline" && !cachedSections && suggestionsPendingKey === cacheKey) {
+    if (!forceRefresh && prefs.metadataMode !== "offline" && !cachedSections && suggestionsPendingKey === cacheKey) {
       box.setAttribute("aria-busy", "true");
       if (empty) empty.hidden = true;
       if (!box.querySelector(".discover-catalog-loading")) box.innerHTML = window.SplitAppDiscoverCards.loading({ sections: [["Latest", 3], ["Trending", 3]] });
@@ -2654,6 +2766,7 @@
       }
       if (suggestionsPendingKey === cacheKey) suggestionsPendingKey = "";
       suggestionsCache = { key: cacheKey, sections };
+      try { localStorage.setItem(discoverSuggestionsStorageKey, JSON.stringify({ key: cacheKey, day: new Date().toDateString(), sections })); } catch (_) {}
     }
     if (suggestionsAbortController === controller) suggestionsAbortController = null;
     if (requestId !== suggestionsRequest || page !== "discover" || discoverQuery || $("#discover-query")?.value.trim()) return;
@@ -2765,6 +2878,32 @@
   }
   // What changed on the last refresh of each saved title (not persisted): field names, used for the "Updated" note.
   const metadataChanges = new Map();
+  const profileArtHydration = new Set();
+  function hydrateProfileArt(root) {
+    if (!root || !window.SplitAppBackend?.loadItemImages || !Array.isArray(items)) return;
+    const selector = page === "profile" ? ".profile-poster[data-id]" : ".profile-title-tile[data-id]";
+    const ids = new Set([...root.querySelectorAll(selector)].slice(0, 4).map(node => String(node.dataset.id || "")).filter(Boolean));
+    for (const key of ["profileAvatarPinned", "profileCoverPinned", "profileAvatarTitleId", "profileCoverTitleId"]) if (prefs[key]) ids.add(String(prefs[key]));
+    for (const key of ["screenmark_profile_avatar_pick", "screenmark_profile_cover"]) {
+      try { const saved = JSON.parse(localStorage.getItem(key) || "null"); if (saved?.id) ids.add(String(saved.id)); } catch (_) {}
+    }
+    const jobs = [...ids].filter(id => { if (profileArtHydration.has(id) || !itemById(id)) return false; profileArtHydration.add(id); return true; });
+    if (!jobs.length) return;
+    Promise.resolve().then(async () => {
+      const changed = await mapPool(jobs, 2, async id => {
+        const item = itemById(id); if (!item) return false;
+        const before = Object.keys(item.localImageData || {}).length;
+        try {
+          const thumbHits = await hydrateArtworkThumbnailCache(item).catch(() => 0);
+          const local = await window.SplitAppBackend.loadItemImages(item, { skipEpisodeStills: true }).catch(() => ({}));
+          if (!(page === "profile" || page === "profile-cover") || itemById(id) !== item || (!thumbHits && (!local || !Object.keys(local).length))) return false;
+          item.localImageData = { ...(item.localImageData || {}), ...(local || {}) };
+          return Object.keys(item.localImageData).length > before;
+        } catch (_) { return false; }
+      });
+      if (changed.some(Boolean)) render();
+    });
+  }
   const stableJson = value => JSON.stringify(value, (key, entry) => key === "fetchedAt" || key === "localImageData" ? undefined : entry);
   const comparableArtworkUrl = value => {
     try {
@@ -2805,13 +2944,14 @@
     const entries = getEntries(item);
     if (!entries.length) return 0;
     let blobs = [];
-    try { blobs = await api.getThumbs(entries.map(({ key, signature }) => [key, signature])); } catch (_) { return 0; }
+    try { blobs = await api.getThumbs(entries.map(({ key, signature, cacheSignature }) => [key, cacheSignature || signature])); } catch (_) { return 0; }
     item.localImageData ||= {};
     let hydrated = 0;
     for (const [key, blob] of blobs) {
       const entry = entries.find(row => row.key === key);
       if (!entry || !blob) continue;
-      const objectUrl = thumbUrlCache.get(`${key}|${entry.signature}`) || rememberThumbUrl(key, entry.signature, URL.createObjectURL(blob));
+      const cacheSignature = entry.cacheSignature || entry.signature;
+      const objectUrl = thumbUrlCache.get(`${key}|${cacheSignature}`) || rememberThumbUrl(key, cacheSignature, URL.createObjectURL(blob));
       if (key === thumbKeyOf(item)) { item.localThumbnailData = objectUrl; item.localPortraitData = objectUrl; }
       item.localImageData[`imageUrl:${entry.signature}`] = objectUrl;
       for (const path of entry.paths) item.localImageData[path.join(".")] = objectUrl;
@@ -2820,7 +2960,6 @@
     return hydrated;
   }
   // Watchlist cards show each series' next episode still: restore the copies already saved on this device (the details page does the same).
-  const watchlistThumbRequested = new Set();
   async function hydrateWatchlistEpisodeThumbs(root) {
     const api = window.SplitAppIDB;
     if (!api?.getThumbs) return;
@@ -2840,9 +2979,8 @@
     let blobs = [];
     try { blobs = await api.getThumbs(jobs.map(job => [job.key, job.image])); } catch (_) { return; }
     let changed = 0;
-    const found = new Set(blobs.filter(([, blob]) => blob).map(([key]) => key));
-    // Not saved on this device yet: download it in the background; the card refreshes when it lands.
-    jobs.filter(job => !found.has(job.key) && !watchlistThumbRequested.has(job.key)).forEach(job => { watchlistThumbRequested.add(job.key); queueEpisodeThumbnailCache(job.item); });
+    // The watchlist is a local-data surface. Missing stills stay as local cover
+    // art or placeholders; only an explicit metadata/artwork refresh downloads them.
     for (const [key, blob] of blobs) {
       const job = jobs.find(row => row.key === key);
       if (!job || !blob) continue;
@@ -2916,6 +3054,7 @@
     while (metadataChanges.size > 600) metadataChanges.delete(metadataChanges.keys().next().value);
     reconcileEpisodes(item);
     if (item.status === roles.done) completeQuickSetupProgress(item);
+    if (queueArtwork && item.cachedDetails) queueArtworkThumbnailCache(item);
     if (queueArtwork && item.category === "series" && item.cachedDetails) queueEpisodeThumbnailCache(item);
     return item;
   }
@@ -2997,13 +3136,33 @@
   // Big libraries keep a compact copy of each title's details in memory (see backend/idb-store.js). The full stored copy is read back
   // when a title is opened and released again once other titles have been opened; a compact copy never overwrites the stored one.
   const hydratedDetails = new Map(); // id -> the full details object that was read back (insertion order = least recent first)
+  const hydratedDetailTimers = new Map();
+  const HYDRATED_DETAIL_IDLE_MS = 5 * 60 * 1000;
+  function scheduleHydratedDetailRelease(id, full) {
+    const key = String(id), previous = hydratedDetailTimers.get(key);
+    if (previous) clearTimeout(previous);
+    hydratedDetailTimers.set(key, setTimeout(() => {
+      hydratedDetailTimers.delete(key);
+      if (key === String(detailItemId) && page === "details") return;
+      const item = itemById(key);
+      if (!item || item.cachedDetails !== full) return;
+      item.cachedDetails = { compact: true, facts: full.facts || {}, sections: [] };
+      hydratedDetails.delete(key);
+    }, HYDRATED_DETAIL_IDLE_MS));
+  }
   async function hydrateDetails(item) {
     if (!item?.cachedDetails?.compact || !window.SplitAppIDB?.getDetails) return item;
     try {
-      const full = await window.SplitAppIDB.getDetails(item.id);
+      const native = window.SplitAppRustDataCore;
+      let full = await native?.getDetails?.(item);
+      if (!full) {
+        full = await window.SplitAppIDB.getDetails(item.id);
+        if (full && !full.compact) Promise.resolve(native?.putDetails?.(item, full)).catch(() => {});
+      }
       if (full && !full.compact && item.cachedDetails?.compact) {
         item.cachedDetails = full;
         hydratedDetails.delete(String(item.id)); hydratedDetails.set(String(item.id), full);
+        scheduleHydratedDetailRelease(item.id, full);
         releaseHydratedDetails();
       }
     } catch (_) {}
@@ -3015,6 +3174,7 @@
       if (hydratedDetails.size <= keep) break;
       if (!force && id === String(detailItemId)) continue;
       hydratedDetails.delete(id);
+      const timer = hydratedDetailTimers.get(id); if (timer) clearTimeout(timer); hydratedDetailTimers.delete(id);
       const item = itemById(id);
       if (item && item.cachedDetails === full && window.SplitAppIDB?.compactDetails) item.cachedDetails = window.SplitAppIDB.compactDetails(full);
     }
@@ -3042,11 +3202,29 @@
     detailData = useCached ? item.cachedDetails : null; detailError = "";
     if (!item) { if (detailAbortController === controller) detailAbortController = null; detailLoading = false; render(); return; }
     if (!detailPreview && window.SplitAppBackend?.loadItemImages) {
-      Promise.resolve().then(() => window.SplitAppBackend.loadItemImages(item)).then(localImageData => {
-        if (requestId !== detailRequest || !localImageData || !Object.keys(localImageData).length) return;
-        item.localImageData = { ...(item.localImageData || {}), ...localImageData };
-        if (page === "details" && !detailRef && String(detailItemId) === String(item.id)) render();
+      Promise.resolve().then(async () => {
+        const isCurrentDetail = () => requestId === detailRequest && page === "details" && !detailRef && String(detailItemId) === String(item.id);
+        const coreImages = await window.SplitAppBackend.loadItemImages(item, { coreOnly: true });
+        if (!isCurrentDetail()) return;
+        if (coreImages && Object.keys(coreImages).length) {
+          item.localImageData = { ...(item.localImageData || {}), ...coreImages };
+          render();
+        }
+        const remainingImages = await window.SplitAppBackend.loadItemImages(item, { skipCore: true, skipEpisodeStills: true });
+        if (!isCurrentDetail() || !remainingImages || !Object.keys(remainingImages).length) return;
+        item.localImageData = { ...(item.localImageData || {}), ...remainingImages };
+        render();
       }).catch(() => {});
+    }
+    // A list page may have released its object URL after scrolling. Re-read the
+    // selected poster from the folder connector so details never rely on that
+    // expired URL or Chromium's HTTP cache.
+    const localPoster = item.localThumbnailData || item.localPortraitData || "";
+    const localPosterExpired = /^blob:/i.test(localPoster) && !localImageUrlAvailable(localPoster);
+    if (!detailPreview && (!localPoster || localPosterExpired) && item.thumbnailPath && window.SplitAppBackend?.hydrateThumbnails) {
+      Promise.resolve().then(() => window.SplitAppBackend.hydrateThumbnails([item])).then(count => {
+        if (requestId === detailRequest && count && page === "details" && !detailRef && String(detailItemId) === String(item.id)) render();
+      }).catch(error => recordLog("warning", `Could not restore local poster for ${item.title}: ${error?.message || error}`));
     }
     if (!item.metadataSource || !item.providerId) { if (detailAbortController === controller) detailAbortController = null; detailLoading = false; detailError = ""; render(); return; }
     const source = window.SplitAppSources.list().find(row => row.key === item.metadataSource);
@@ -3060,7 +3238,7 @@
       render(); return;
     }
     // Saved titles refresh from their source at most once a day when opened; pull-to-refresh or Refresh forces it.
-    if (!force && !detailPreview && useCached && !item.relinkFresh && item.fullDetailsAt && Date.now() - metadataStamp(item) < DETAIL_REFRESH_MS && ((item.cachedDetails.sections || []).length || Object.keys(item.cachedDetails.facts || {}).length)) {
+    if (!force && !detailPreview && useCached && !item.fastDetailsPending && !item.relinkFresh && item.fullDetailsAt && Date.now() - metadataStamp(item) < DETAIL_REFRESH_MS && ((item.cachedDetails.sections || []).length || Object.keys(item.cachedDetails.facts || {}).length)) {
       detailLoading = false; if (detailAbortController === controller) detailAbortController = null; render(); return;
     }
     detailLoading = true; render();
@@ -3072,8 +3250,9 @@
         if (!detailPreview) {
           const hadCache = Boolean(item.cachedDetails);
           applyLoadedMetadata(item, loaded, { replaceFacts: Boolean(item.relinkFresh) });
+          delete item.fastDetailsPending;
           item.fullDetailsAt = Date.now();
-          persist({ ids: [item.id] });
+          persist({ ids: [item.id] }).then(() => window.SplitAppRustDataCore?.putDetails?.(item, item.cachedDetails)).catch(error => recordLog("warning", `Could not save cached details for ${item.title}: ${error?.message || error}`));
           const changes = metadataChanges.get(String(item.id));
           if (hadCache && changes?.length) toast(`Updated from ${item.metadataSource}: ${changes.slice(0, 4).join(", ")}${changes.length > 4 ? "…" : ""}.`);
         }
@@ -3207,11 +3386,11 @@
     if (page === "sync") render();
     updateSyncOverlay();
   }
-  function clearSetupDownloads() {
-    setSetupDownloadsPaused(true);
-    hydrateQueue.length = 0;
-    for (const id of setupDownloads.keys()) cancelledDownloadIds.add(id);
-    setupDownloads.clear();
+  function clearSetupDownloads(category = "all") {
+    const ids = [...setupDownloads.values()].filter(row => category === "all" || row.category === category).map(row => String(row.id));
+    if (category === "all") { setSetupDownloadsPaused(true); hydrateQueue.length = 0; }
+    else { const retained = hydrateQueue.filter(item => item.category !== category); hydrateQueue.splice(0, hydrateQueue.length, ...retained); }
+    ids.forEach(id => { cancelledDownloadIds.add(id); setupDownloads.delete(id); });
     saveDownloads();
     if (page === "sync") render();
     updateSyncOverlay();
@@ -3319,46 +3498,6 @@
     updateSyncOverlay();
     if (page === "sync") scheduleHydrateRender();
   }
-  function resumeArtworkCaching() {
-    if (setupDownloadsPaused || !navigator.onLine || prefs.imageStorage !== "all") return;
-    const cachedGuides = items.filter(item => item.cachedDetails);
-    if (!cachedGuides.length) return;
-    let index = 0;
-    const worker = async () => {
-      while (index < cachedGuides.length && !setupDownloadsPaused) {
-        const item = cachedGuides[index++];
-        try {
-          const currentDownload = setupDownloads.get(String(item.id));
-          if (hydrating.has(String(item.id)) || ["queued", "running"].includes(currentDownload?.status)) continue;
-          if (item.cachedDetails?.compact) await hydrateDetails(item);
-          if (item.cachedDetails && !item.cachedDetails.compact && navigator.onLine) {
-            const artworkEntries = window.SplitAppBackend?.artworkCacheEntries?.(item) || [];
-            const artworkHits = await window.SplitAppIDB?.getThumbs?.(artworkEntries.map(({ key, signature }) => [key, signature])) || [];
-            const seriesArtwork = new Set([item.image, item.customCover, item.backdrop, item.cachedDetails.image, item.cachedDetails.portraitImage, item.cachedDetails.landscapeImage, item.cachedDetails.backgroundImage]
-              .filter(value => /^https:\/\//i.test(String(value || ""))).map(comparableArtworkUrl));
-            const episodeEntries = item.category === "series" ? (item.cachedDetails.sections || []).filter(section => section?.kind === "episodes").flatMap(section => section.items || [])
-              .filter(episode => episode?.id != null && /^https:\/\//i.test(String(episode.image || "")) && !seriesArtwork.has(comparableArtworkUrl(episode.image)))
-              .map(episode => [episodeThumbKeyOf(item, episode.id), String(episode.image)]) : [];
-            const episodeHits = episodeEntries.length ? await window.SplitAppIDB?.getThumbs?.(episodeEntries) || [] : [];
-            const needsArtwork = artworkHits.length < artworkEntries.length || episodeHits.length < episodeEntries.length;
-            if (!needsArtwork) continue;
-            if (!setupDownloads.has(String(item.id)) || setupDownloads.get(String(item.id)).status === "done") markDownload(item, "queued");
-            const artwork = await window.SplitAppBackend?.cacheArtwork?.(item, progress => updateArtworkProgress(item, progress));
-            if (!artwork || artwork.skipped) throw new Error("Title artwork could not be saved on this device.");
-            if (artwork.failed) throw new Error(`${artwork.failed} artwork image${artwork.failed === 1 ? "" : "s"} could not be saved. Retry when online.`);
-            if (item.category !== "series") { markDownload(item, "done"); continue; }
-            const result = await window.SplitAppBackend?.cacheEpisodeThumbnails?.(item, progress => updateArtworkProgress(item, progress));
-      if (result?.skipped) throw new Error("Episode thumbnails could not be saved on this device.");
-      if (result?.failed) throw new Error(`${result.failed} episode still${result.failed === 1 ? "" : "s"} could not be saved. Retry when online.`);
-            markDownload(item, "done");
-          }
-        } catch (error) {
-          if (setupDownloads.has(String(item.id))) markDownload(item, "failed", error?.message || "Could not save episode artwork.");
-        }
-      }
-    };
-    Promise.all(Array.from({ length: Math.min(2, cachedGuides.length) }, worker)).catch(() => {});
-  }
   function updateArtworkProgress(item, progress) {
     const row = setupDownloads.get(String(item?.id));
     if (!row || row.status === "failed") return;
@@ -3368,11 +3507,12 @@
     if (page === "sync") scheduleHydrateRender();
   }
   function hydrateSavedItem(item) {
-    if (!item?.metadataSource || !item.providerId || item.fullDetailsAt || hydrating.has(item.id) || prefs.metadataMode === "offline") return;
+    if (!item?.metadataSource || !item.providerId || (item.fullDetailsAt && !item.fastDetailsPending) || hydrating.has(item.id) || prefs.metadataMode === "offline") return;
     hydrating.add(item.id); hydrateQueue.push(item); markDownload(item, "queued"); pumpHydrateQueue();
   }
   function retryDownloadButton(button) {
-    const ids = button.dataset.setupDownloadRetry ? [button.dataset.setupDownloadRetry] : [...setupDownloads.values()].filter(row => row.status === "failed").map(row => row.id);
+    const category = button.dataset.setupDownloadCategory || "all";
+    const ids = button.dataset.setupDownloadRetry ? [button.dataset.setupDownloadRetry] : [...setupDownloads.values()].filter(row => row.status === "failed" && (category === "all" || row.category === category)).map(row => row.id);
     if (setupDownloadsPaused) setSetupDownloadsPaused(false);
     ids.forEach(id => { const entry = itemById(id); cancelledDownloadIds.delete(String(id)); if (entry) { hydrating.delete(entry.id); resumeSavedDownload(entry); } });
     if (page === "sync") render();
@@ -3425,10 +3565,12 @@
       const savedItem = itemById(item.id);
       if (!savedItem) { setupDownloads.delete(String(item.id)); return; }
       item = savedItem;
-      const loaded = await window.SplitAppDetails.load(item, { ...detailSettings(), librarySync: true });
+      const fastMovieSync = item.category === "movie" && !["omdb", "rottentomatoes"].includes(item.metadataSource);
+      const loaded = await window.SplitAppDetails.load(item, { ...detailSettings(), librarySync: true, ...(fastMovieSync ? { background: true } : {}) });
       if (cancelledDownloadIds.has(String(item.id))) return;
       if (itemById(item.id) !== item) { setupDownloads.delete(String(item.id)); return; }
       applyLoadedMetadata(item, loaded, { queueArtwork: false });
+      if (fastMovieSync) item.fastDetailsPending = true;
       await saveLibraryItemToIDB(item);
       item.fullDetailsAt = Date.now();
       if (item.cachedDetails && !item.cachedDetails.compact && window.SplitAppIDB?.getDetails) {
@@ -3607,29 +3749,34 @@
     render();
     toast(paused ? "Metadata refresh paused after current requests." : "Metadata refresh resumed.");
   }
-  async function startMetadataSync(ids = null, retry = false, scope = "all", quiet = false, automatic = false) {
+  async function startMetadataSync(ids = null, retry = false, scope = "all", quiet = false, automatic = false, category = "all") {
     if (metadataSync) { toast("Metadata refresh is already running."); return metadataSync; }
     if (prefs.metadataMode === "offline" || !navigator.onLine) { toast("Connect to the internet and enable online metadata to refresh."); return; }
+    // Resume old mixed queues one media type at a time as well.
+    if (automatic && category === "all") category = metadataSyncState?.entries?.find(entry => entry.status === "queued" || entry.status === "running")?.category || "all";
     const wanted = ids ? new Set(ids.map(String)) : null;
-    if (retry && metadataSyncState) metadataSyncState.entries.forEach(entry => { if ((entry.status === "failed" || entry.status === "running") && (!automatic || !entry.retryAfterAt || entry.retryAfterAt <= Date.now()) && (!wanted || wanted.has(String(entry.id)))) { setMetadataSyncStatus(entry, "queued"); entry.error = ""; markMetadataSyncEntryDirty(entry); } });
+    if (retry && metadataSyncState) metadataSyncState.entries.forEach(entry => { const entryCategory = entry.category || itemById(entry.id)?.category; if ((entry.status === "failed" || entry.status === "running") && (category === "all" || entryCategory === category) && (!automatic || !entry.retryAfterAt || entry.retryAfterAt <= Date.now()) && (!wanted || wanted.has(String(entry.id)))) { setMetadataSyncStatus(entry, "queued"); entry.error = ""; markMetadataSyncEntryDirty(entry); } });
     else {
       const intervalMs = { daily: 86400000, weekly: 7 * 86400000, monthly: 30 * 86400000, never: Infinity }[prefs.metadataRefreshInterval] ?? 7 * 86400000;
       const priorById = new Map((metadataSyncState?.entries || []).map(entry => [String(entry.id), entry]));
       const entries = items.filter(item => {
         const identity = metadataSourceIdentity(item);
         const prior = priorById.get(String(item.id));
-        const priorFailure = automatic && prior && (!prior.sourceIdentity || prior.sourceIdentity === identity) && prior.status === "failed" && Number(prior.retryAfterAt) > Date.now();
-        if (priorFailure || (wanted && !wanted.has(String(item.id))) || !isMetadataRefreshable(item)) return false;
+        const fastDetailsPending = Boolean(item.fastDetailsPending);
+        const priorFailure = automatic && !fastDetailsPending && prior && (!prior.sourceIdentity || prior.sourceIdentity === identity) && prior.status === "failed" && Number(prior.retryAfterAt) > Date.now();
+        if (priorFailure || (category !== "all" && item.category !== category) || (wanted && !wanted.has(String(item.id))) || !isMetadataRefreshable(item)) return false;
         const stamp = metadataStamp(item);
+        if (fastDetailsPending) return true;
         if (scope === "missing") return !item.cachedDetails || !stamp;
         if (scope === "needed") return !stamp || (Number.isFinite(intervalMs) && Date.now() - stamp >= intervalMs);
         return true;
       }).map(item => ({ id: String(item.id), title: item.title, source: item.metadataSource || item.source || "", category: item.category || "", providerId: String(item.providerId || ""), sourceIdentity: metadataSourceIdentity(item), status: "queued", error: "" }));
-      if (entries.length) metadataSyncState = { startedAt: Date.now(), scope, entries };
+      const preserved = (metadataSyncState?.entries || []).filter(entry => category !== "all" && (entry.category || itemById(entry.id)?.category) !== category);
+      if (entries.length || preserved.length || (category !== "all" && !automatic)) metadataSyncState = { ...(metadataSyncState || {}), startedAt: Date.now(), finishedAt: 0, active: false, paused: false, scope, category, entries: [...preserved, ...entries] };
       else if (!metadataSyncState) metadataSyncState = { startedAt: Date.now(), scope, entries: [] };
     }
     saveMetadataSyncState();
-    const queue = metadataSyncState?.entries?.filter(row => row.status === "queued") || [];
+    const queue = metadataSyncState?.entries?.filter(row => row.status === "queued" && (category === "all" || row.category === category)) || [];
     if (!queue.length) { if (!quiet) toast(retry ? "No failed metadata requests to retry." : scope === "needed" ? "No saved titles need a metadata refresh." : "No saved titles can be refreshed from the enabled sources."); render(); return; }
     const total = metadataSyncState.entries.length;
     if (!quiet) toast(`Refreshing metadata · ${syncCounts().done + syncCounts().failed} of ${total}`); render();
@@ -3642,7 +3789,10 @@
       const memoryLimit = nativeAndroid
         ? (reportedMemory <= 2 || reportedCores <= 2 ? 1 : reportedMemory <= 4 || reportedCores <= 4 ? 2 : 3)
         : reportedMemory <= 2 ? 1 : 3;
-      const workers = Array.from({ length: Math.min(memoryLimit, 3, Math.max(1, Number(prefs.metadataSyncWorkers) || 2), queue.length) }, async () => {
+      // Large batches can retain substantial detail and image data while requests
+      // overlap. Keep those batches sequential so the WebView has room to render.
+      const workerCount = queue.length > 100 ? 1 : Math.min(memoryLimit, 3, Math.max(1, Number(prefs.metadataSyncWorkers) || 2), queue.length);
+      const workers = Array.from({ length: workerCount }, async () => {
         while (queueIndex < queue.length) {
           await waitForMetadataSyncResume();
           if (!navigator.onLine || prefs.metadataMode === "offline") { await waitForSyncResume(); continue; }
@@ -3669,6 +3819,7 @@
             if (metadataSourceIdentity(item) !== requestIdentity) throw new Error("The metadata source or match changed during refresh. Retry to sync the current match.");
             const changed = metadataComparison(item.cachedDetails, Boolean(item.cachedDetails?.trimmed)) !== metadataComparison(loaded, Boolean(item.cachedDetails?.trimmed));
             applyLoadedMetadata(item, loaded, { cacheDetails: changed, replaceFacts: Boolean(item.relinkFresh) });
+            delete item.fastDetailsPending;
             // The WebView/IndexedDB save is debounced and coalesced across
             // workers. Let network requests continue while native recovery
             // snapshots and the selected-folder mirror catch up in order.
@@ -3686,59 +3837,32 @@
     })();
     return metadataSync;
   }
-  let automaticMetadataCheckAt = 0, automaticMetadataTimer = 0;
-  const MAX_TIMEOUT_DELAY = 2_147_000_000;
-  const metadataRefreshMs = () => ({ daily: 86400000, weekly: 7 * 86400000, monthly: 30 * 86400000, never: Infinity }[prefs.metadataRefreshInterval] ?? 7 * 86400000);
-  function scheduleAutomaticMetadataCheck() {
-    clearTimeout(automaticMetadataTimer); automaticMetadataTimer = 0;
-    const interval = metadataRefreshMs();
-    if (!Number.isFinite(interval) || !items.length) return;
-    const eligible = items.filter(isMetadataRefreshable);
-    if (!eligible.length) return;
-    const priorById = new Map((metadataSyncState?.entries || []).map(entry => [String(entry.id), entry]));
-    const retryAfter = item => {
-      const entry = priorById.get(String(item.id));
-      return entry?.status === "failed" && (!entry.sourceIdentity || entry.sourceIdentity === metadataSourceIdentity(item)) ? Number(entry.retryAfterAt) || 0 : 0;
-    };
-    const now = Date.now();
-    let nextDue = Infinity;
-    for (const item of eligible) {
-      const retryAt = retryAfter(item);
-      const dueAt = retryAt > now ? retryAt : (metadataStamp(item) || 0) + interval;
-      if (dueAt < nextDue) nextDue = dueAt;
-    }
-    const nextAllowed = automaticMetadataCheckAt ? automaticMetadataCheckAt + 15 * 60 * 1000 : 0;
-    const delay = Math.max(60000, nextDue - now, nextAllowed - now);
-    // Browser timers overflow above the signed 32-bit millisecond range. A 30-day
-    // monthly refresh must be split into safe waits and recalculated on each wake.
-    automaticMetadataTimer = setTimeout(() => maybeAutoMetadataSync(), Math.min(delay, MAX_TIMEOUT_DELAY));
+  async function syncMetadataNow() {
+    location.hash = "#settings/metadata-sync?id=series";
   }
-  function maybeAutoMetadataSync() {
-    if (!metadataLibraryReady || !Number.isFinite(metadataRefreshMs()) || metadataSync || !navigator.onLine || prefs.metadataMode === "offline" || document.hidden) return;
-    if (automaticMetadataCheckAt && Date.now() - automaticMetadataCheckAt < 15 * 60 * 1000) { scheduleAutomaticMetadataCheck(); return; }
-    automaticMetadataCheckAt = Date.now();
-    const pending = metadataSyncState?.entries?.some(entry => entry.status === "queued" || entry.status === "running");
-    const work = pending ? startMetadataSync(null, true, "needed", true, true) : startMetadataSync(null, false, "needed", true, true);
-    Promise.resolve(work).finally(scheduleAutomaticMetadataCheck);
-  }
-  async function syncMetadataNow() { return startMetadataSync(null, false, prefs.syncScope || "needed"); }
   async function runMetadataSyncAction(action) {
-    if (action === "syncRunFailed") return retryMetadataSync();
-    if (action === "syncRunMissing") return startMetadataSync(null, false, "missing");
-    if (action === "syncRunAll") return startMetadataSync(null, false, "all");
-    return startMetadataSync(null, false, "needed");
+    if (action === "syncRunSeries") return startMetadataSync(null, false, prefs.syncScope || "needed", false, false, "series");
+    if (action === "syncRunMovies") return startMetadataSync(null, false, prefs.syncScope || "needed", false, false, "movie");
   }
-  async function retryMetadataSync(id = null) { return startMetadataSync(id == null ? null : [id], true); }
+  async function retryMetadataSync(id = null, category = "all") { return startMetadataSync(id == null ? null : [id], true, "needed", false, false, category); }
   // Remove only the finished rows of one kind (updated = changed + unchanged, or failed); queued/running rows stay.
-  function clearMetadataSyncEntries(kind) {
+  function clearMetadataSyncEntries(kind, category = "all") {
     if (metadataSync || !metadataSyncState) return;
     const drop = kind === "failed" ? new Set(["failed"]) : new Set(["done", "checked"]);
-    const entries = (metadataSyncState.entries || []).filter(entry => !drop.has(entry.status));
+    const entries = (metadataSyncState.entries || []).filter(entry => !drop.has(entry.status) || (category !== "all" && (entry.category || itemById(entry.id)?.category) !== category));
     metadataSyncState = entries.length ? { ...metadataSyncState, entries } : null;
     metadataSyncCounters = null;
     saveMetadataSyncState(); render();
   }
-  function clearMetadataSyncState() { if (metadataSync) return; metadataSyncState = null; saveMetadataSyncState(); render(); }
+  function clearMetadataSyncState(category = "all") {
+    if (metadataSync || !metadataSyncState) return;
+    if (category === "all") metadataSyncState = null;
+    else {
+      const entries = (metadataSyncState.entries || []).filter(entry => (entry.category || itemById(entry.id)?.category) !== category);
+      metadataSyncState = entries.length ? { ...metadataSyncState, entries } : null;
+    }
+    metadataSyncCounters = null; saveMetadataSyncState(); render();
+  }
   // Watch progress and the episode checklist are one thing: for a series with a saved episode guide the watched episodes are the truth and `progress` is their count.
   function reconcileEpisodes(item) {
     const info = item?.category === "series" ? window.SplitAppLibrary.episodeInfo(item) : null; if (!info) return false;
@@ -3894,14 +4018,14 @@
     render();
     syncPageNavigation();
   }
-  function deleteFromDetails(id) {
+  async function deleteFromDetails(id) {
     const item = itemById(id); if (!item) return;
     recordLibraryChange("removed", `Deleted ${item.title}.`, [id]);
     if (prefs.backupBeforeDestructive) exportList({ silent: true });
     moveToTrash(item);
     items = items.filter(entry => entry.id !== id); itemIndexItems = null;
     detailItemId = null; detailData = null; detailPreview = null;
-    persist({ removed: [id] }); goto(detailReturnPage); toast("Entry deleted.");
+    await persist({ removed: [id], urgent: true }); goto(detailReturnPage); toast("Entry deleted.");
   }
   function requestDeleteDetails(id) {
     if (!itemById(id)) return;
@@ -3915,7 +4039,7 @@
     if (!item || item.status === status) return;
     if (item.category === "series") {
       const progress = Math.max(Number(item.progress) || 0, (item.watchedEpisodeIds || []).length);
-      const allowed = [...(progress > 0 ? [roles.active, roles.hold, roles.dropped, roles.done] : [roles.queued, roles.done]), ...(statusOptions.custom.series || [])];
+      const allowed = [...(progress > 0 && status !== roles.queued ? [roles.active, roles.hold, roles.dropped, roles.done] : [roles.queued, roles.done]), ...(statusOptions.custom.series || [])];
       if (!allowed.includes(status)) return;
     } else if (item.category === "movie" && ![roles.queued, roles.dropped, roles.done, ...(statusOptions.custom.movie || [])].includes(status)) return;
     item.status = status; item.updatedAt = Date.now();
@@ -3926,6 +4050,8 @@
     }
     // Back to Watchlist = not watched yet: clear the progress.
     if (item.category === "movie" && status === roles.queued) { item.progress = 0; delete item.lastProgressAt; }
+    if (item.category === "series" && status === roles.queued) { item.progress = 0; item.watchedEpisodeIds = []; delete item.lastProgressAt; }
+    if (item.category === "game" && status === roles.queued) { item.progress = 0; delete item.lastProgressAt; }
     if (trackedStatuses.includes(status)) history.unshift({ itemId: item.id, title: item.title, action: status, status, at: Date.now() });
     persist({ ids: [item.id] });
   }
@@ -3974,24 +4100,39 @@
     const details = item.cachedDetails || {}, rows = [];
     const add = (url, ...paths) => {
       if (!/^https?:/i.test(url || "") || rows.some(row => row.url === url)) return;
-      rows.push({ url, src: paths.map(path => path === "@portrait" ? (item.localPortraitData || item.localThumbnailData) : path === "@landscape" ? item.localLandscapeData : local[path]).find(src => src && !/^blob:.*undefined/.test(src)) || local[`imageUrl:${url}`] || url });
+      const src = paths.map(path => path === "@portrait" ? (item.localPortraitData || item.localThumbnailData) : path === "@landscape" ? item.localLandscapeData : local[path]).find(value => value && !/^blob:.*undefined/.test(value)) || local[`imageUrl:${url}`] || "";
+      // Profile cover choices must already exist in IndexedDB or the selected folder.
+      // Never turn this picker into an implicit online image downloader.
+      if (src && src !== url) rows.push({ url, src });
     };
     add(details.portraitImage, "cachedDetails.portraitImage", "@portrait"); add(details.image, "cachedDetails.image", "@portrait");
     add(details.landscapeImage, "cachedDetails.landscapeImage", "@landscape"); add(details.backgroundImage, "cachedDetails.backgroundImage", "@landscape");
     add(item.image, "image", "@portrait"); add(item.backdrop, "backdrop", "@landscape");
     (details.sections || []).forEach((section, sectionIndex) => { if (section.kind !== "gallery") return; (section.items || []).slice(0, 8).forEach((row, index) => add(row.image, `cachedDetails.sections.${sectionIndex}.items.${index}.image`)); });
-    return navigator.onLine ? rows : rows.filter(row => row.src !== row.url);
+    return rows;
   }
   async function openCoverPicker(id) {
     const item = itemById(String(id)); if (!item) return;
     let dialog = $("#cover-picker-dialog"); if (!dialog) { dialog = document.createElement("dialog"); dialog.id = "cover-picker-dialog"; dialog.className = "choice-dialog cover-picker-dialog"; document.body.appendChild(dialog); }
-    if (item.cachedDetails?.compact) await hydrateDetails(item);
-    let localImages = item.localImageData || {};
-    try { const loaded = await window.SplitAppBackend?.loadItemImages?.(item); if (loaded && Object.keys(loaded).length) { localImages = loaded; item.localImageData = loaded; } } catch (_) {}
-    const urls = coverCandidates(item, localImages);
-    dialog.innerHTML = `<div class="choice-dialog-grabber"></div><header class="choice-dialog-header"><div><p class="settings-overline">COVER</p><h2>${esc(item.title)}</h2></div><button class="choice-dialog-close" type="button" data-cover-close aria-label="Close">×</button></header><div class="cover-picker-body"><p class="fix-match-status">${item.customCover ? "Using your chosen cover." : "Pick a cover; it stays when metadata refreshes."}</p><div class="cover-picker-grid">${urls.length ? urls.map(({ url, src }) => `<button type="button" class="cover-choice${item.customCover === url ? " is-current" : ""}" data-cover-url="${esc(url)}"><img src="${esc(src)}" alt="" loading="lazy" decoding="async" onerror="this.closest('button').hidden=true"></button>`).join("") : `<p class="fix-match-status">No saved pictures yet. Open this title once online to save them for offline use.</p>`}</div>${item.customCover ? '<button type="button" class="button secondary" data-cover-auto>Use automatic cover</button>' : ""}</div>`;
+    const paint = (urls, loading = false) => {
+      if (!dialog.isConnected) return;
+      dialog.innerHTML = `<div class="choice-dialog-grabber"></div><header class="choice-dialog-header"><div><p class="settings-overline">COVER</p><h2>${esc(item.title)}</h2></div><button class="choice-dialog-close" type="button" data-cover-close aria-label="Close">×</button></header><div class="cover-picker-body"><p class="fix-match-status">${loading ? "Loading saved images from this device…" : item.customCover ? "Using your chosen cover." : "Pick a cover already saved on this device."}</p><div class="cover-picker-grid">${loading ? "" : urls.length ? urls.map(({ url, src }) => `<button type="button" class="cover-choice${item.customCover === url ? " is-current" : ""}" data-cover-url="${esc(url)}"><img src="${esc(src)}" alt="" loading="lazy" decoding="async" onerror="this.closest('button').hidden=true"></button>`).join("") : `<p class="fix-match-status">No saved image copy is linked to this title yet. Only artwork already saved on this device appears here.</p>`}</div>${!loading && item.customCover ? '<button type="button" class="button secondary" data-cover-auto>Use automatic cover</button>' : ""}</div>`;
+    };
     dialog.onclick = event => { if (event.target === dialog || eventClosest(event, "[data-cover-close]")) { closePopup(dialog); return; } const choice = eventClosest(event, "[data-cover-url]"), automatic = eventClosest(event, "[data-cover-auto]"); if (!choice && !automatic) return; if (choice) { item.customCover = choice.dataset.coverUrl; item.image = item.customCover; } else delete item.customCover; item.updatedAt = Date.now(); persist({ ids: [item.id] }); closePopup(dialog); render(); toast(automatic ? "Automatic cover restored." : "Cover updated."); };
-    showPopup(dialog);
+    paint([], true); showPopup(dialog);
+    // Present the picker immediately; reading a title gallery can involve
+    // dozens of cached Blobs or selected-folder references on slower devices.
+    Promise.resolve().then(async () => {
+      try {
+        if (item.cachedDetails?.compact) await hydrateDetails(item);
+        let localImages = item.localImageData || {};
+        try {
+          const loaded = await window.SplitAppBackend?.loadItemImages?.(item, { skipEpisodeStills: true });
+          if (loaded && Object.keys(loaded).length) { localImages = { ...localImages, ...loaded }; item.localImageData = localImages; }
+        } catch (_) {}
+        paint(coverCandidates(item, localImages));
+      } catch (_) { paint([]); }
+    });
   }
   function openItemActions(id) {
     const item = itemById(id); if (!item) return;
@@ -4110,11 +4251,20 @@
   }
 
 
+  async function blobAsDataUrl(blob) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ""));
+      reader.onerror = () => reject(reader.error || new Error("Could not prepare the badge image."));
+      reader.readAsDataURL(blob);
+    });
+  }
+
   async function shareAchievementBadge(id) {
     try {
       const image = await window.SplitAppAchievements.shareImage(items, roles, id), file = new File([image.blob], image.filename, { type: "image/png" });
       const nativeShare = window.Capacitor?.Plugins?.ShareIntent;
-      if (nativeShare?.shareImage) { const src = URL.createObjectURL(image.blob); try { await nativeShare.shareImage({ src, filename: image.filename, title: image.title }); } finally { setTimeout(() => URL.revokeObjectURL(src), 60000); } return; }
+      if (nativeShare?.shareImage) { const src = await blobAsDataUrl(image.blob); await nativeShare.shareImage({ src, filename: image.filename, title: image.title }); return; }
       if (navigator.share && (!navigator.canShare || navigator.canShare({ files: [file] }))) { await navigator.share({ files: [file], title: image.title }); return; }
       const url = URL.createObjectURL(image.blob), anchor = document.createElement("a"); anchor.href = url; anchor.download = image.filename; anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 60000); toast("Image saved.");
     } catch (error) { if (error?.name !== "AbortError") toast(error?.message || "Could not share this badge."); }
@@ -4124,6 +4274,7 @@
     prefs[key] = value;
     if (key === "libraryMemory") {
       applyLibraryMemoryThreshold(value);
+      Promise.resolve(window.SplitAppRustDataCore?.configure(value)).catch(error => recordLog("warning", `Could not configure the native detail cache: ${error?.message || error}`));
       const threshold = ({ auto: 2000, low: 500, minimum: 1 }[value] || Infinity);
       if (items.length >= threshold && window.SplitAppIDB?.compactDetails) {
         for (const item of items) if (item.cachedDetails && !item.cachedDetails.compact) item.cachedDetails = window.SplitAppIDB.compactDetails(item.cachedDetails, item);
@@ -4135,9 +4286,9 @@
     }
     if (key === "bottomBarBackground" && value === "solid") prefs.bottomBarTransparency = 100;
     if (key === "bottomBarBackground" && value === "transparent" && Number(prefs.bottomBarTransparency) >= 100) prefs.bottomBarTransparency = 30;
-    persist({ meta: true }); applyPreferences();
-    if (key === "metadataMode") { window.dispatchEvent(new Event("screenmark:sync-resume")); maybeAutoMetadataSync(); }
-    if (key === "metadataRefreshInterval") scheduleAutomaticMetadataCheck();
+    persist({ meta: true, urgent: /^profile(Cover|Avatar)/.test(key) }); applyPreferences();
+    if (key === "imageCacheMaxEntries") Promise.resolve(window.SplitAppIDB?.setThumbLimit?.(value)).catch(error => recordLog("warning", `Could not apply the image cache limit: ${error?.message || error}`));
+    if (key === "metadataMode") window.dispatchEvent(new Event("screenmark:sync-resume"));
     if (key === "backgroundBackups" || key === "backupSchedule" || key === "backupRetention") syncBackupSchedule();
     if (key === "theme") render();
   }
@@ -4321,7 +4472,11 @@
       const batch = backend?.detailedItems ? await backend.detailedItems(items.slice(offset, offset + 8)) : items.slice(offset, offset + 8);
       for (const item of batch) { parts.push((first ? "" : ",") + JSON.stringify(backend?.backupItem ? await backend.backupItem(item) : item)); first = false; }
     }
-    parts.push(`],"history":${JSON.stringify(history)},"preferences":${JSON.stringify(prefs)}}`);
+    const profileImages = {};
+    for (const [field, key] of [["avatar", "screenmark_profile_avatar"], ["cover", "screenmark_profile_cover"]]) {
+      try { const image = localStorage.getItem(key) || ""; if (/^data:image\//i.test(image)) profileImages[field] = image; } catch (_) {}
+    }
+    parts.push(`],"history":${JSON.stringify(history)},"preferences":${JSON.stringify(prefs)},"profileImages":${JSON.stringify(profileImages)}}`);
     let blob = new Blob(parts, { type: "application/json" }), name = fileName;
     // Large libraries compress ~10x as gzip; the importer reads either form.
     if (typeof CompressionStream === "function") { try { blob = await new Response(blob.stream().pipeThrough(new CompressionStream("gzip"))).blob(); name = `${fileName}.gz`; } catch (_) {} }
@@ -4360,16 +4515,19 @@
     for (const [path, blob] of decoded) {
       if (!blob) continue;
       const entry = artworkEntries.find(row => row.paths?.some(imagePath => imagePath.join(".") === path));
-      if (entry) writes.push([entry.key, entry.signature, blob]);
+      if (entry) writes.push([entry.key, entry.cacheSignature || entry.signature, blob]);
       // The grid poster reads its own cache row (<id>:p); without it the imported poster only lives in memory until the next restart.
       if (path === "image") writes.push([thumbKeyOf(item), thumbSigOf(item), blob]);
       const episode = /^cachedDetails\.episodesById\.([^.]+)\.image$/.exec(path);
       if (episode && window.SplitAppIDB?.putThumbs) {
         const row = (item.cachedDetails?.episodesById || {})[episode[1]]
           || (item.cachedDetails?.sections || []).flatMap(section => section?.kind === "episodes" ? section.items || [] : []).find(value => String(value.id) === episode[1]);
-        if (row?.image) try { await window.SplitAppIDB.putThumbs([[`${config.key}:episode:${String(item.id)}:${episode[1]}`, row.image, blob]]); } catch (_) {}
+        if (row?.image) writes.push([`${config.key}:episode:${String(item.id)}:${episode[1]}`, row.image, blob]);
       }
     }
+    // Batch episode thumbnails with the other artwork rows. A per-episode IndexedDB
+    // transaction makes large offline restores spend minutes waiting on thousands
+    // of tiny commits even though all decoded blobs are already in memory.
     try { if (writes.length) await window.SplitAppIDB?.putThumbs?.(writes); } catch (_) {}
   }
   async function importList(file) {
@@ -4438,7 +4596,8 @@
       const now = Date.now(), idMap = new Map();
       const stamp = value => { const n = Number(value) || Date.parse(value) || 0; return n > 0 && n <= now ? n : now; };
       // Keep the backup's own dates so Timeline and Statistics → Activity show when things really happened.
-      const normalized = incoming.filter(item => item && item.title).map(item => {
+      const restoreReady = await window.SplitAppRustDataCore?.sanitizeTransferRecords?.(incoming) || incoming;
+      const normalized = restoreReady.filter(item => item && item.title).map(item => {
         const id = crypto.randomUUID();
         if (item.id != null) idMap.set(String(item.id), id);
         const categoryKey = config.categories.some(cat => cat.key === item.category) ? item.category : config.categories[0].key;
@@ -4457,12 +4616,18 @@
       const byIdentity = new Map(items.map(item => [titleIdentity(item), item]));
       const fresh = [], patches = [];
       const fillFields = ["favorite", "progress", "goal", "metadataSource", "providerId", "facts", "cachedDetails", "url", "description", "image", "backdrop", "year"];
-      const empty = value => value == null || value === "" || value === 0 || (Array.isArray(value) && !value.length) || (typeof value === "object" && !Array.isArray(value) && !Object.keys(value).length);
-      for (const imported of normalized) {
-        const existing = (imported.metadataSource && imported.providerId ? itemByProvider(imported.metadataSource, imported.category, imported.providerId) : null) || byIdentity.get(titleIdentity(imported));
+      const existingFor = imported => (imported.metadataSource && imported.providerId ? itemByProvider(imported.metadataSource, imported.category, imported.providerId) : null) || byIdentity.get(titleIdentity(imported)) || null;
+      const matched = normalized.map(imported => existingFor(imported));
+      const patchIndexes = matched.map((existing, index) => existing ? index : -1).filter(index => index >= 0);
+      const nativePatchPlans = await window.SplitAppRustDataCore?.planTransferPatches?.(patchIndexes.map(index => ({ existing: matched[index], incoming: normalized[index] })), ["metadataSource", "providerId", "facts", "cachedDetails", "url", "description", "image", "backdrop", "year"]);
+      const empty = value => value == null || value === "" || value === 0 || value === false || (Array.isArray(value) && !value.length) || (typeof value === "object" && !Array.isArray(value) && !Object.keys(value).length);
+      for (let index = 0, patchIndex = 0; index < normalized.length; index++) {
+        const imported = normalized[index], existing = matched[index];
         if (!existing) { fresh.push(imported); continue; }
-        const patch = {};
-        for (const field of [...fillFields, "localThumbnailData", "localPortraitData", "localLandscapeData"]) if (empty(existing[field]) && !empty(imported[field])) patch[field] = imported[field];
+        let patch = Array.isArray(nativePatchPlans) ? nativePatchPlans[patchIndex++] || {} : {};
+        if (Array.isArray(nativePatchPlans)) for (const field of ["favorite", "progress", "goal"]) if (empty(existing[field]) && !empty(imported[field])) patch[field] = imported[field];
+        if (!Array.isArray(nativePatchPlans)) for (const field of [...fillFields, "localThumbnailData", "localPortraitData", "localLandscapeData"]) if (empty(existing[field]) && !empty(imported[field])) patch[field] = imported[field];
+        for (const field of ["localThumbnailData", "localPortraitData", "localLandscapeData"]) if (empty(existing[field]) && !empty(imported[field])) patch[field] = imported[field];
         // Keep ScreenMark's episode checklist and per-episode notes when filling an existing title.
         if (Object.keys(patch).length || imported._transferImagesPending) patches.push({ item: existing, patch, transferImages: imported._transferImagesPending || null });
       }
@@ -4514,6 +4679,9 @@
       ]);
       restoredArtItems.forEach(item => { delete item._transferImagesPending; });
       if (data.preferences && typeof data.preferences === "object" && !Array.isArray(data.preferences)) Object.assign(prefs, data.preferences);
+      for (const [field, key] of [["avatar", "screenmark_profile_avatar"], ["cover", "screenmark_profile_cover"]]) {
+        if (/^data:image\//i.test(String(data.profileImages?.[field] || ""))) { try { localStorage.setItem(key, data.profileImages[field]); } catch (_) {} }
+      }
       history = [...importedHistory, ...history].sort((a, c) => (Number(c.at) || Date.parse(c.at) || 0) - (Number(a.at) || Date.parse(a.at) || 0));
       recordLibraryChange("imported", `Imported ${fresh.length} ${fresh.length === 1 ? "title" : "titles"}.`, fresh.map(item => item.id));
       importProgress(`Saving ${fresh.length} ${fresh.length === 1 ? "title" : "titles"}…`, 0.55);
@@ -4781,7 +4949,16 @@
       return;
     }
     const syncAction = eventClosest(event, "[data-metadata-sync-action]");
-    if (syncAction) { if (syncAction.dataset.metadataSyncAction === "start") syncMetadataNow(); else if (syncAction.dataset.metadataSyncAction === "retry") retryMetadataSync(syncAction.dataset.id || null); else if (syncAction.dataset.metadataSyncAction === "clear") clearMetadataSyncState(); else if (syncAction.dataset.metadataSyncAction === "clear-updated") clearMetadataSyncEntries("updated"); else if (syncAction.dataset.metadataSyncAction === "clear-failed") clearMetadataSyncEntries("failed"); else if (syncAction.dataset.metadataSyncAction === "toggle") setMetadataSyncPaused(!metadataSyncPaused); return; }
+    if (syncAction) {
+      const { metadataSyncAction: action, category: kind = "all", scope = "needed", id } = syncAction.dataset;
+      if (action === "start") startMetadataSync(null, false, scope, false, false, kind);
+      else if (action === "retry") retryMetadataSync(id || null, kind);
+      else if (action === "clear") clearMetadataSyncState(kind);
+      else if (action === "clear-updated") clearMetadataSyncEntries("updated", kind);
+      else if (action === "clear-failed") clearMetadataSyncEntries("failed", kind);
+      else if (action === "toggle") setMetadataSyncPaused(!metadataSyncPaused);
+      return;
+    }
     const settingPicker = eventClosest(event, "[data-setting-picker]");
     if (settingPicker) { openSettingPicker(settingPicker); return; }
     if (eventClosest(event, "[data-close-setting-picker]")) { closePopup($("#setting-picker-dialog")); return; }
@@ -4813,8 +4990,26 @@
     }
     if (eventClosest(event, "[data-setup-back]")) { if (setupState.step > 0) { setupState.step--; setupState.query = ""; render(); loadSetupRows(); window.scrollTo({ top: 0 }); } return; }
     if (eventClosest(event, "[data-setup-skip]")) { finishSetup(false); return; }
+    const coverSelect = eventClosest(event, "[data-cover-select-mode]");
+    if (coverSelect) {
+      const kind = coverSelect.dataset.coverKind, prefix = kind === "avatar" ? "profileAvatar" : "profileCover", id = String(coverSelect.dataset.id), key = coverSelect.dataset.coverSelectMode === "selected" ? prefix + "SelectedIds" : prefix + "TitleId";
+      if (coverSelect.dataset.coverSelectMode === "selected") { const selected = (prefs[key] || []).map(String); prefs[key] = selected.includes(id) ? selected.filter(value => value !== id) : [...selected, id]; }
+      else prefs[key] = id;
+      setPreference(key, prefs[key]); render(); return;
+    }
     const coverTitle = eventClosest(event, "[data-cover-title]");
-    if (coverTitle) { window.SplitAppPages.browseCover(coverTitle.dataset.coverTitle, coverTitle.dataset.id); render(); scrollPageTop(); return; }
+    if (coverTitle) {
+      const kind = coverTitle.dataset.coverTitle, id = String(coverTitle.dataset.id), title = itemById(id);
+      window.SplitAppPages.setCoverBrowseLoading?.(kind, id); window.SplitAppPages.browseCover(kind, id); render(); scrollPageTop();
+      Promise.resolve(window.SplitAppBackend?.loadItemImages?.(title, { skipEpisodeStills: true })).then(local => {
+        if (!title || !local || !Object.keys(local).length) return;
+        title.localImageData = { ...(title.localImageData || {}), ...local };
+      }).catch(() => {}).finally(() => {
+        const activeRequest = window.SplitAppPages.setCoverBrowseLoading?.(kind, "", id);
+        if (activeRequest && page === "profile-cover") render();
+      });
+      return;
+    }
     const coverBack = eventClosest(event, "[data-cover-back]");
     if (coverBack) { window.SplitAppPages.browseCover(coverBack.dataset.coverBack, ""); render(); return; }
     const coverImage = eventClosest(event, "[data-cover-image]");
@@ -4941,7 +5136,8 @@
       return;
     }
     if (eventClosest(event, "[data-setup-download-toggle]")) { if (setupDownloadsPaused) resumeSetupDownloads(); else setSetupDownloadsPaused(true); return; }
-    if (eventClosest(event, "[data-setup-download-clear]")) { clearSetupDownloads(); return; }
+    const clearDownloads = eventClosest(event, "[data-setup-download-clear]");
+    if (clearDownloads) { clearSetupDownloads(clearDownloads.dataset.setupDownloadCategory || "all"); return; }
     const retryDownload = eventClosest(event, "[data-setup-download-retry]");
     if (retryDownload) { retryDownloadButton(retryDownload); return; }
     if (eventClosest(event, "[data-cast-load]")) { loadDetailCast(true); return; }
@@ -4988,13 +5184,19 @@
     const cardText = eventClosest(event, ".discover-catalog-card h3, .discover-catalog-card > small, .discover-catalog-card > .discover-catalog-genres");
     if (cardText) { cardText.closest(".discover-catalog-card")?.querySelector("[data-discover-details]")?.click(); return; }
     const sourceDetails = eventClosest(event, "[data-discover-details]"); if (sourceDetails) { openDiscoverDetails($("#discover-results")._results?.[Number(sourceDetails.dataset.discoverDetails)]); return; }
+    const favoritePickerToggle = eventClosest(event, "[data-favorite-picker-toggle]");
+    if (favoritePickerToggle) { favoritePickerRoute = favoritePickerRoute === favoritePickerToggle.dataset.favoritePickerToggle ? "" : favoritePickerToggle.dataset.favoritePickerToggle; render(); return; }
     if (eventClosest(event, "[data-open-profile-filters]")) { showPopup($("#profile-filter-dialog")); return; }
     if (eventClosest(event, "[data-profile-filter-close]")) { closePopup($("#profile-filter-dialog")); return; }
-    if (eventClosest(event, "[data-profile-filter-reset]")) { profileStatusFilter = "all"; profileGenreFilter = "all"; profileCollectionSort = "alpha"; render(); const dialog = $("#profile-filter-dialog"); if (dialog) showPopup(dialog, { silent: true }); return; }
+    if (eventClosest(event, "[data-profile-filter-reset]")) { profileStatusFilter = "all"; profileGenreFilter = "all"; profileYearFilter = "all"; profileSourceFilter = "all"; profileCollectionSort = "alpha"; render(); const dialog = $("#profile-filter-dialog"); if (dialog) showPopup(dialog, { silent: true }); return; }
     const sortChoice = eventClosest(event, "[data-profile-sort-choice]");
     if (sortChoice) { profileCollectionSort = sortChoice.dataset.profileSortChoice || "alpha"; render(); const dialog = $("#profile-filter-dialog"); if (dialog) showPopup(dialog, { silent: true }); return; }
     const statusChoice = eventClosest(event, "[data-profile-status-choice]");
     if (statusChoice) { profileStatusFilter = statusChoice.dataset.profileStatusChoice || "all"; render(); const dialog = $("#profile-filter-dialog"); if (dialog) showPopup(dialog, { silent: true }); return; }
+    const yearChoice = eventClosest(event, "[data-profile-year-choice]");
+    if (yearChoice) { profileYearFilter = yearChoice.dataset.profileYearChoice || "all"; render(); const dialog = $("#profile-filter-dialog"); if (dialog) showPopup(dialog, { silent: true }); return; }
+    const sourceChoice = eventClosest(event, "[data-profile-source-choice]");
+    if (sourceChoice) { profileSourceFilter = sourceChoice.dataset.profileSourceChoice || "all"; render(); const dialog = $("#profile-filter-dialog"); if (dialog) showPopup(dialog, { silent: true }); return; }
     const genreChoice = eventClosest(event, "[data-profile-genre-choice]");
     if (genreChoice) { profileGenreFilter = genreChoice.dataset.profileGenreChoice || "all"; render(); const dialog = $("#profile-filter-dialog"); if (dialog) showPopup(dialog, { silent: true }); return; }
     if (eventClosest(event, "[data-profile-groups]")) { profileStatusGroups = !profileStatusGroups; render(); return; }
@@ -5008,6 +5210,37 @@
   const inHorizontalScroller = target => { for (let node = target; node && node !== document.body; node = node.parentElement) { const style = getComputedStyle(node); if (/(auto|scroll)/.test(style.overflowX) && node.scrollWidth > node.clientWidth + 2) return node; } return null; };
   // A swipe that starts on a sideways-scrolling row belongs to that row until it has nothing left to scroll in that direction.
   const rowCanScroll = (swipe, dx) => swipe.row && (dx < 0 ? swipe.rowLeft + swipe.row.clientWidth < swipe.row.scrollWidth - 4 : swipe.rowLeft > 4);
+  let detailPageTouchSwipe = null;
+  const navigateDetailTabBySwipe = (swipe, x) => {
+    if (!swipe) return;
+    const dx = x - swipe.x;
+    if (Math.abs(dx) < 44 || Math.abs(dx) < Math.abs(swipe.yEnd - swipe.y) * 1.15 || rowCanScroll(swipe, dx)) return;
+    const buttons = [...document.querySelectorAll(".detail-page [data-detail-tab]")];
+    const current = buttons.find(button => button.getAttribute("aria-selected") === "true")?.dataset.detailTab;
+    const keys = buttons.map(button => button.dataset.detailTab);
+    const next = window.SplitAppPages.adjacentDetailTab(keys, current, dx < 0 ? 1 : -1);
+    buttons.find(button => button.dataset.detailTab === next)?.click();
+  };
+  $("#page-content").addEventListener("touchstart", event => {
+    const target = event.target, touch = event.touches[0];
+    if (event.touches.length !== 1 || !target?.closest?.(".detail-page") || watchlistSwipeIgnoredTarget(target)) { detailPageTouchSwipe = null; return; }
+    const row = inHorizontalScroller(target);
+    detailPageTouchSwipe = { id: touch.identifier, x: touch.clientX, y: touch.clientY, xEnd: touch.clientX, yEnd: touch.clientY, row, rowLeft: row?.scrollLeft || 0 };
+  }, { capture: true, passive: true });
+  $("#page-content").addEventListener("touchmove", event => {
+    const touch = event.touches[0];
+    if (detailPageTouchSwipe && touch?.identifier === detailPageTouchSwipe.id) { detailPageTouchSwipe.xEnd = touch.clientX; detailPageTouchSwipe.yEnd = touch.clientY; }
+  }, { capture: true, passive: true });
+  $("#page-content").addEventListener("touchend", event => {
+    const swipe = detailPageTouchSwipe, touch = [...event.changedTouches].find(point => point.identifier === swipe?.id);
+    if (swipe) navigateDetailTabBySwipe(swipe, touch?.clientX ?? swipe.xEnd);
+    detailPageTouchSwipe = null;
+  }, { capture: true, passive: true });
+  $("#page-content").addEventListener("touchcancel", event => {
+    const swipe = detailPageTouchSwipe, touch = [...event.changedTouches].find(point => point.identifier === swipe?.id);
+    if (swipe) navigateDetailTabBySwipe(swipe, touch?.clientX ?? swipe.xEnd);
+    detailPageTouchSwipe = null;
+  }, { capture: true, passive: true });
   const watchlistSwipeStart = (x, y, target, id) => {
     if (page === "statistics" && !statsSubpage) {
       if (watchlistSwipeIgnoredTarget(target) || target?.closest?.(".stats-media-tabs, nav")) { watchlistSwipe = null; return; }
@@ -5026,7 +5259,9 @@
     if (!swipe || (id != null && swipe.id != null && swipe.id !== id)) return;
     watchlistSwipe = null;
     const dx = x - swipe.x, dy = y - swipe.y;
-    if (Math.abs(dx) < 44 || Math.abs(dx) < Math.abs(dy) * 1.15) return;
+    const swipeThreshold = swipe.discover ? 64 : 44;
+    const directionRatio = swipe.discover ? 1.35 : 1.15;
+    if (Math.abs(dx) < swipeThreshold || Math.abs(dx) < Math.abs(dy) * directionRatio) return;
     if ((swipe.stats || swipe.discover) && rowCanScroll(swipe, dx)) return;
     if (swipe.stats) {
       const tabs = [...document.querySelectorAll(".stats-media-tabs [data-stats-category]")], at = tabs.findIndex(tab => tab.getAttribute("aria-selected") === "true");
@@ -5082,6 +5317,14 @@
   }, true);
   document.addEventListener("change", event => {
     const input = event.target;
+    if (input.matches("[data-profile-facet]")) {
+      const value = input.value || "all";
+      if (input.dataset.profileFacet === "year") profileYearFilter = value;
+      else if (input.dataset.profileFacet === "source") profileSourceFilter = value;
+      else if (input.dataset.profileFacet === "genre") profileGenreFilter = value;
+      render(); const dialog = $("#profile-filter-dialog"); if (dialog) showPopup(dialog, { silent: true }); return;
+    }
+    if (input.matches("[data-image-cache-limit]")) { setPreference("imageCacheMaxEntries", Math.max(0, Number(input.value) || 0)); toast(input.value === "0" ? "Image cache is unlimited." : `Image cache limited to ${Number(input.value).toLocaleString()} images.`); return; }
     if (input.matches("[data-profile-sort]")) { profileCollectionSort = input.value; render(); const dialog = $("#profile-filter-dialog"); if (dialog) showPopup(dialog, { silent: true }); syncPageNavigation(); return; }
     if (input.matches("[data-profile-status]")) { profileStatusFilter = input.value; render(); const dialog = $("#profile-filter-dialog"); if (dialog) showPopup(dialog, { silent: true }); syncPageNavigation(); return; }
     if (input.matches("[data-detail-status]")) {
@@ -5339,7 +5582,7 @@
         else if (page === "discover") {
           discoverQuery = $("#discover-query")?.value || discoverQuery;
           if (discoverQuery.trim()) await discover();
-          else { suggestionsCache = null; await loadDiscoverSuggestions(); }
+          else { suggestionsCache = null; await loadDiscoverSuggestions(true); }
         } else {
           const restored = await restoreNativeData({ fast: false });
           if (restored === false) throw new Error("The saved library could not be refreshed.");
@@ -5442,7 +5685,7 @@
     if (!hasPage(next)) return;
     if (favoritesNeedSetup(next)) { setupState.mode = next === "movie-favorites" ? "favorites-movie" : "favorites-series"; setupStarted = false; goto("setup", false); historyPush(true); return; }
     if (next === "series-watchlist" || next === "movie-watchlist") watchlistTab = "watchlist";
-    if (next !== "discover") { discoverQuery = ""; discoverAbortController?.abort(); discoverAbortController = null; discoverRequestId++; }
+    if (next !== "discover" && !(next === "details" && detailReturnPage === "discover")) { discoverQuery = ""; discoverAbortController?.abort(); discoverAbortController = null; discoverRequestId++; }
     if (next !== "add") { addMetadataQuery = ""; addMetadataRequestId++; entryDraftId = null; }
     else if (page !== "add") { entryDraftId = null; addMetadataQuery = ""; } // opening Add from a link/back is a new entry
     if (next === "details" && detailStack.length) { detailBack(); return; }
@@ -5450,6 +5693,7 @@
     const nextDiscoverSource = next === "discover" ? new URLSearchParams(hashQuery).get("source") || "" : "";
     const sourceChanged = next === "discover" && discoverSource !== nextDiscoverSource;
     discoverSource = nextDiscoverSource;
+    if (next === "sync") syncCategory = new URLSearchParams(hashQuery).get("category") === "movie" ? "movie" : "series";
     page = next; achievementId = next === "achievements" ? route[1] || "" : ""; statusName = next === "status" ? decodeURIComponent(route[1] || "") : ""; settingsGroup = next === "settings" ? (route[1] === "manage-backups" ? "backups" : route[1] || null) : null;
     settingsParam = next === "settings" ? new URLSearchParams(hashQuery).get("id") || "" : "";
     statsSubpage = next === "statistics" && statsSections.includes(route[1]) ? normalizeStatsSection(route[1]) : "";
@@ -5510,11 +5754,14 @@
           importPickerPending = false;
         }, 1200);
       } else if (metadataSyncState) render();
-      maybeAutoMetadataSync();
     }
   });
   window.addEventListener("offline", () => { if (page === "details") { render(); if (detailRef && ["person", "character"].includes(detailRef.type)) loadDetailRef(); } });
-  window.addEventListener("online", () => { maybeAutoMetadataSync(); if (page === "details") { render(); if (detailRef) loadDetailRef(); else loadDetails(); } });
+  window.addEventListener("online", () => { if (page === "details") { render(); if (detailRef) loadDetailRef(); else loadDetails(); } });
+  window.addEventListener("screenmark:folder-artwork-written", event => {
+    const item = itemById(event.detail?.id);
+    if (item) persist({ ids: [item.id] });
+  });
   document.addEventListener("input", event => {
     if (!event.target.matches("[data-log-search]")) return;
     logQuery = event.target.value; clearTimeout(searchRenderTimer); searchRenderTimer = setTimeout(render, 120);
@@ -5673,6 +5920,7 @@
       return;
     }
     initializeAchievementAwards();
+    Promise.resolve(window.SplitAppIDB?.setThumbLimit?.(prefs.imageCacheMaxEntries)).catch(error => recordLog("warning", `Could not restore the image cache limit: ${error?.message || error}`));
     if (storageFolderGate) storageFolderGate.hidden = true;
     applySeriesInactivityTransitions();
     applyPreferences(); render(); syncPageNavigation(); syncBackupSchedule();
@@ -5688,6 +5936,39 @@
     window.ScreenMarkSplash?.ready?.();
   }
   let seriesInactivityTimer = 0;
+  let startupFolderArtworkRepairStarted = false;
+  function startupFolderArtworkStamp() {
+    let value = `${items.length}|`;
+    for (const item of items) value += `${item.id}|${item.category}|${item.updatedAt || 0}|${item.localImageFingerprint || ""}|${item.thumbnailPath || ""}|${item.image || item.cachedDetails?.portraitImage || item.cachedDetails?.image || ""}|${item.backdrop || item.cachedDetails?.landscapeImage || item.cachedDetails?.backgroundImage || ""};`;
+    let hash = 2166136261;
+    for (let index = 0; index < value.length; index++) hash = Math.imul(hash ^ value.charCodeAt(index), 16777619);
+    return `${items.length}:${(hash >>> 0).toString(36)}`;
+  }
+  function scheduleStartupFolderArtworkRepair() {
+    if (startupFolderArtworkRepairStarted || !nativeFolderStorage || !items.length || !window.SplitAppBackend?.repairFolderArtwork) return;
+    startupFolderArtworkRepairStarted = true;
+    setTimeout(async () => {
+      try {
+        const stamp = startupFolderArtworkStamp();
+        if (localStorage.getItem("screenmark_startup_artwork_repair_v1") === stamp) return;
+        // Folder repair crosses Android's Storage Access Framework for each
+        // title. Keep it behind foreground work so it cannot stall the first
+        // collection/profile render on slower devices.
+        while (document.hidden || Date.now() - startupArtRepairActivityAt < 20000 || metadataSync) {
+          await new Promise(resolve => setTimeout(resolve, 5000));
+        }
+        if (window.requestIdleCallback) await new Promise(resolve => window.requestIdleCallback(resolve, { timeout: 5000 }));
+        if (window.SplitAppBackend?.isFolderSnapshotBusy?.()) return;
+        const status = await window.SplitAppBackend?.inspectFolder?.();
+        if (!status?.configured || !status.valid) return;
+        await window.SplitAppBackend.repairFolderArtwork(items);
+        localStorage.setItem("screenmark_startup_artwork_repair_v1", stamp);
+        recordLog("info", "Linked locally cached artwork into the selected folder.");
+      } catch (error) {
+        recordLog("warning", `Could not link cached artwork into the selected folder: ${error?.message || error}`);
+      }
+    }, 5000);
+  }
   function scheduleSeriesInactivityCheck(latestActivity = latestEpisodeActivityByItem()) {
     clearTimeout(seriesInactivityTimer); seriesInactivityTimer = 0;
     if (document.hidden) return;
@@ -5747,8 +6028,8 @@
       const before = libraryStamp();
       const full = await restoreNativeData();
       if (full === false) finishStartup(false);
-      else if (full) { initializeAchievementAwards(); applySeriesInactivityTransitions(); if (libraryStamp() !== before) { applyPreferences(); render(); } } // keep scroll position when nothing changed
-      if (full) { checkLibraryDrift(); metadataLibraryReady = true; maybeAutoMetadataSync(); restoreDownloads(); resumeArtworkCaching(); }
+      else if (full) { initializeAchievementAwards(); applySeriesInactivityTransitions(); if (libraryStamp() !== before) { applyPreferences(); renderKeepingCollectionScroll(); } } // keep scroll position when nothing changed
+      if (full) { checkLibraryDrift(); metadataLibraryReady = true; restoreDownloads(); scheduleStartupFolderArtworkRepair(); }
       setTimeout(fillThumbCache, 1500);
       setTimeout(shrinkThumbCacheOnce, 8000);
       return;
@@ -5756,7 +6037,7 @@
     // null means "nothing stored yet" (a fresh install), which is a valid empty library, not a failure.
     const full = await restoreNativeData();
     finishStartup(full !== false);
-    if (full !== false) { checkLibraryDrift(); metadataLibraryReady = true; maybeAutoMetadataSync(); restoreDownloads(); resumeArtworkCaching(); }
+    if (full !== false) { checkLibraryDrift(); metadataLibraryReady = true; restoreDownloads(); scheduleStartupFolderArtworkRepair(); }
     setTimeout(fillThumbCache, 3000);
     setTimeout(shrinkThumbCacheOnce, 8000);
   });

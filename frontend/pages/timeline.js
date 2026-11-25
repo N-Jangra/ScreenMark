@@ -49,12 +49,17 @@
       const status = entry.status || entry.action;
       const game = findGame(entry);
       const typeLabel = context.config?.categories?.find(category => category.key === game?.category)?.label || "";
-      const localArt = game?.localThumbnailData || "";
-      const onlineArt = game?.image || entry.image || "";
-      const localPending = Boolean(game && !localArt && game.thumbnailPath);
+      const localArtValue = game?.localThumbnailData || game?.localPortraitData || game?.localImageData?.image || "";
+      const localArt = /^(?:blob:|data:image\/)/i.test(String(localArtValue)) ? localArtValue : "";
+      const onlineArt = game?.image || game?.cachedDetails?.portraitImage || game?.cachedDetails?.image || "";
       const dot = `<b class="timeline-status-dot" aria-label="${esc(status)}">${statusIcons[status] || "•"}</b>`;
-      const thumb = localArt || onlineArt || localPending
-        ? `<span class="timeline-item-thumb has-art"><img ${localPending ? `data-deferred-image data-local-item-id="${esc(game.id)}" data-lazy-src="${esc(onlineArt)}"` : `src="${esc(localArt || onlineArt)}"`} alt="" loading="lazy" decoding="async" onerror="this.remove()">${dot}</span>`
+      const localImage = localArt
+        ? `<img src="${esc(localArt)}" alt="" loading="lazy" decoding="async" onerror="this.remove()">`
+        : game && onlineArt && window.SplitAppImageMarkup
+          ? window.SplitAppImageMarkup(game, onlineArt, "", "", "timeline-thumb-image", null, game, true)
+          : "";
+      const thumb = localImage
+        ? `<span class="timeline-item-thumb has-art">${localImage}${dot}</span>`
         : `<span class="timeline-item-thumb" aria-hidden="true">${statusIcons[status] || "•"}</span>`;
           const time = date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
           const action = entry.action || "Status updated";

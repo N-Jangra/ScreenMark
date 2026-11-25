@@ -96,8 +96,13 @@ test("app calls the exported backend cache worker and hydrates local episode Blo
   assert.match(app, /window\.SplitAppBackend\?\.cacheEpisodeThumbnails\?\./);
   const loadDetails = app.slice(app.indexOf("async function loadDetails("), app.indexOf("// ----", app.indexOf("async function loadDetails(")));
   assert.ok(loadDetails.indexOf("hydrateEpisodeThumbnailCache(item)") < loadDetails.indexOf("if (prefs.metadataMode === \"offline\" || !navigator.onLine"));
+  const applyMetadata = app.slice(app.indexOf("function applyLoadedMetadata("), app.indexOf("function readCustomSourceForm(", app.indexOf("function applyLoadedMetadata(")));
+  assert.match(applyMetadata, /if \(queueArtwork && item\.cachedDetails\) queueArtworkThumbnailCache\(item\);/);
+  assert.match(applyMetadata, /if \(queueArtwork && item\.category === "series" && item\.cachedDetails\) queueEpisodeThumbnailCache\(item\);/);
   const resume = app.slice(app.indexOf("function resumeArtworkCaching()"), app.indexOf("function updateArtworkProgress(", app.indexOf("function resumeArtworkCaching()")));
-  assert.match(resume, /if \(!needsArtwork\) continue;[\s\S]*cacheEpisodeThumbnails/);
+  assert.match(resume, /if \(needsArtwork\) \{[\s\S]*cacheEpisodeThumbnails/);
+  assert.match(resume, /syncFolderArtwork\?\.\(item\)/);
+  assert.doesNotMatch(resume, /if \(!needsArtwork\) continue;/);
 });
 
 test("Discover saves a new row before sync and saves full details before episode images", () => {
@@ -107,9 +112,9 @@ test("Discover saves a new row before sync and saves full details before episode
   const add = app.slice(app.indexOf("function addDiscoverResult("), app.indexOf("// Keep the best value per fact", app.indexOf("function addDiscoverResult(")));
   assert.match(add, /const initialWrite = saveLibraryItemToIDB\(item\);[\s\S]{0,400}hydrateSavedItem\(item\)/);
   const hydrate = app.slice(app.indexOf("async function hydrateOne("), app.indexOf("// Restore sync:", app.indexOf("async function hydrateOne(")));
-  assert.match(hydrate, /if \(initialWrite\) await initialWrite;[\s\S]{0,300}await window\.SplitAppDetails\.load/);
-  assert.match(hydrate, /SplitAppDetails\.load\(item, \{ \.\.\.detailSettings\(\), librarySync: true \}\)/);
-  assert.match(hydrate, /applyLoadedMetadata\(item, loaded, \{ queueArtwork: false \}\);\s*await saveLibraryItemToIDB\(item\);\s*item\.fullDetailsAt = Date\.now\(\)/);
+  assert.match(hydrate, /if \(initialWrite\) await initialWrite;[\s\S]{0,500}await window\.SplitAppDetails\.load/);
+  assert.match(hydrate, /SplitAppDetails\.load\(item, \{ \.\.\.detailSettings\(\), librarySync: true, \.\.\.\(fastMovieSync \? \{ background: true \} : \{\}\) \}\)/);
+  assert.match(hydrate, /applyLoadedMetadata\(item, loaded, \{ queueArtwork: false \}\);\s*(?:if \(fastMovieSync\) item\.fastDetailsPending = true;\s*)?await saveLibraryItemToIDB\(item\);\s*item\.fullDetailsAt = Date\.now\(\)/);
   assert.match(hydrate, /await window\.SplitAppIDB\.getDetails\(item\.id\)[\s\S]{0,100}Title details could not be saved on this device/);
   assert.ok(hydrate.indexOf("await saveLibraryItemToIDB(item)") < hydrate.indexOf("cacheEpisodeThumbnails?.(item"), "episode artwork starts only after full details are persisted");
 });
@@ -149,21 +154,28 @@ test("artwork sync persists poster, backdrop, and detail gallery images with sta
   const collectEnd = source.indexOf("\n  function itemFingerprint(", collectStart);
   const artworkStart = source.indexOf("  async function cacheArtwork(");
   const artworkEnd = source.indexOf("\n  async function syncFolderTree(", artworkStart);
-  const writes = [], saved = new Map();
+  const writes = [], artworkWrites = [], saved = new Map(), savedArtwork = new Map();
   const window = { SplitAppIDB: {
     getThumbs: async entries => entries.filter(([key, sig]) => saved.get(key)?.sig === sig).map(([key]) => [key, saved.get(key).blob]),
-    putThumbs: async entries => { writes.push(...entries); entries.forEach(([key, sig, blob]) => saved.set(key, { sig, blob })); }
+    putThumbs: async entries => { writes.push(...entries); entries.forEach(([key, sig, blob]) => saved.set(key, { sig, blob })); },
+    getDetailArtwork: async entries => entries.filter(([key, sig]) => savedArtwork.get(key)?.sig === sig).map(([key]) => [key, savedArtwork.get(key).blob]),
+    putDetailArtwork: async entries => { artworkWrites.push(...entries); entries.forEach(([key, sig, blob]) => savedArtwork.set(key, { sig, blob })); }
   } };
   const code = `${source.slice(collectStart, collectEnd)}\n${source.slice(artworkStart, artworkEnd)}\nreturn { cacheArtwork, artworkCacheEntries };`;
   const { cacheArtwork, artworkCacheEntries } = new Function("app", "imageStorage", "window", "makeThumbnail", "atob", "Blob", "Uint8Array", "setTimeout", code)(
     { key: "screenmark" }, "all", window, async () => ({ base64Content: "AQID", mimeType: "image/webp" }), global.atob, Blob, Uint8Array, setTimeout
   );
-  const item = { id: "show-1", image: "https://img.test/poster.jpg", backdrop: "https://img.test/backdrop.jpg", cachedDetails: { sections: [{ kind: "gallery", title: "Screenshots", items: [{ image: "https://img.test/shot.jpg" }] }] } };
+  const item = { id: "show-1", image: "https://img.test/poster.jpg", localThumbnailData: "blob:already-hydrated", thumbnailPath: "posters/show.webp", backdrop: "https://img.test/backdrop.jpg", cachedDetails: { sections: [{ kind: "gallery", title: "Screenshots", items: [{ image: "https://img.test/shot.jpg" }] }] } };
   const result = await cacheArtwork(item);
   const entries = artworkCacheEntries(item);
   assert.deepEqual(result, { cached: 3, total: 3, failed: 0 });
   assert.equal(writes.length, 3);
-  assert.ok(entries.some(row => row.key === "show-1:p"));
+  assert.equal(artworkWrites.length, 3);
+  assert.ok(entries.every(row => row.stableKey.startsWith("screenmark:detail-art:show-1:")));
+  const poster = entries.find(row => row.key === "show-1:p");
+  assert.equal(poster.signature, item.image, "download source remains the poster URL");
+  assert.equal(poster.cacheSignature, item.thumbnailPath, "detail and grid use the same local poster row signature");
+  assert.equal(writes.find(row => row[0] === "show-1:p")[1], item.thumbnailPath);
   assert.ok(entries.some(row => row.paths.some(path => path.join(".") === "backdrop")));
   assert.ok(entries.some(row => row.paths.some(path => path.join(".").endsWith("items.0.image"))));
 });
@@ -173,6 +185,7 @@ test("temporary cache clear preserves persistent IndexedDB artwork; explicit ima
   const clear = app.slice(app.indexOf("async function clearAppCaches(kind)"), app.indexOf("async function clearLogcat()"));
   assert.match(clear, /if \(kind === "images" \|\| kind === "temporary"\)[\s\S]*thumbUrlCache\.clear\(\)/);
   assert.match(clear, /if \(kind === "images"\)\s*\{\s*await window\.SplitAppIDB\?\.clearThumbs/);
+  assert.match(clear, /clearDetailArtwork/);
   assert.doesNotMatch(clear.slice(clear.indexOf("if (kind === \"temporary\")")), /clearThumbs/);
 });
 
@@ -185,15 +198,70 @@ test("Android watchlist images request their persistent poster or episode cache 
   assert.doesNotMatch(app, /useLocalThumb \? " hidden"/);
   assert.match(app, /const episodeThumbKeyOf = \(item, episodeId\) => `\$\{window\.SplitAppBackend\?\.key \|\| config\.key\}:episode:/);
   assert.match(profile, /imageMarkup\(item, thumb, "", fallback, "", episode\)/);
+  assert.match(profile, /imageMarkup\(null, landscape, "", fallback, "watchlist-landscape-image", episode, item\)/);
   assert.match(app, /cachedThumbUrls\(batch\.map\(record => \[record\.key, record\.signature\]\)\)/);
+  const drain = app.slice(app.indexOf("async function drainDeferredImages"), app.indexOf("function activateDeferredImage"));
+  assert.match(drain, /const episodeRecords = slow\.filter\(record => record\.episodeId\)/);
+  assert.match(drain, /loadItemImages\?\.\(record\.item, \{ source: record\.online \}\)/);
+});
+
+test("deferred images never assign remote URLs while the device is offline", () => {
+  const app = fs.readFileSync(path.join(__dirname, "..", "frontend/app.js"), "utf8");
+  const start = app.indexOf("  function finishDeferredImage(image, source) {");
+  const end = app.indexOf("\n  async function drainDeferredImages()", start);
+  assert.ok(start >= 0 && end > start);
+  const code = `${app.slice(start, end)}\nreturn finishDeferredImage;`;
+  const finish = new Function("navigator", "window", code)({ onLine: false }, { SplitAppDiscovery: { imageUrl: value => value } });
+  const image = {
+    isConnected: true, dataset: {}, hidden: false, style: {},
+    closest: () => null, addEventListener() { this.listenerAdded = true; }
+  };
+  finish(image, "https://images.example/poster.jpg");
+  assert.equal(image.src, undefined);
+  assert.equal(image.hidden, true);
+  const local = { ...image, dataset: {}, hidden: false, style: {}, closest: () => null };
+  finish(local, "blob:local-artwork");
+  assert.equal(local.src, "blob:local-artwork");
+  const onlineLocalOnly = { ...image, dataset: { localOnly: "true" }, hidden: false, style: {}, closest: () => null };
+  const finishOnline = new Function("navigator", "window", code)({ onLine: true }, { SplitAppDiscovery: { imageUrl: value => value } });
+  finishOnline(onlineLocalOnly, "https://images.example/profile.jpg");
+  assert.equal(onlineLocalOnly.src, undefined);
+  assert.equal(onlineLocalOnly.hidden, true);
 });
 
 test("startup backfills missing title artwork for previously saved movies and series", () => {
   const app = fs.readFileSync(path.join(__dirname, "..", "frontend/app.js"), "utf8");
   const sync = app.slice(app.indexOf("function resumeArtworkCaching()"), app.indexOf("function updateArtworkProgress(", app.indexOf("function resumeArtworkCaching()")));
-  assert.match(sync, /const cachedGuides = items\.filter\(item => item\.cachedDetails\)/);
-  assert.match(sync, /artworkEntries = window\.SplitAppBackend\?\.artworkCacheEntries/);
+  assert.doesNotMatch(sync, /if \(setupDownloadsPaused \|\| !navigator\.onLine/);
+  assert.doesNotMatch(sync, /while \(index < cachedGuides\.length && !setupDownloadsPaused\)/);
+  assert.match(sync, /\["queued", "running"\]\.includes\(currentDownload\?\.status\)\) continue;/);
+  assert.match(sync, /const cachedGuides = items\.filter\(item => item\.cachedDetails \|\| item\.image \|\| item\.backdrop\)/);
+  assert.match(sync, /artworkEntries = \(window\.SplitAppBackend\?\.artworkCacheEntries/);
   assert.match(sync, /window\.SplitAppBackend\?\.cacheArtwork\?\.\(item/);
-  assert.match(sync, /if \(item\.category !== "series"\) \{ markDownload\(item, "done"\); continue; \}/);
+  assert.match(sync, /if \(needsArtwork\) \{/);
   assert.match(sync, /cacheEpisodeThumbnails\?\.\(item/);
+  assert.match(sync, /syncFolderArtwork\?\.\(item\)/);
+  assert.doesNotMatch(sync, /if \(!needsArtwork\) continue;/, "complete IndexedDB hits still need to be mirrored to the selected folder");
+  assert.match(app, /window.addEventListener\("online", \(\) => \{ maybeAutoMetadataSync\(\); resumeArtworkCaching\(\);/);
+});
+
+test("posters-only image storage still persists the cover and backdrop but skips gallery art", async () => {
+  const collectStart = source.indexOf("  function collectAllImageCandidates(item) {");
+  const collectEnd = source.indexOf("\n  function itemFingerprint(", collectStart);
+  const artworkStart = source.indexOf("  async function cacheArtwork(");
+  const artworkEnd = source.indexOf("\n  async function syncFolderTree(", artworkStart);
+  const writes = [], artworkWrites = [];
+  const window = { SplitAppIDB: {
+    getThumbs: async () => [], putThumbs: async rows => writes.push(...rows),
+    getDetailArtwork: async () => [], putDetailArtwork: async rows => artworkWrites.push(...rows)
+  } };
+  const code = `${source.slice(collectStart, collectEnd)}\n${source.slice(artworkStart, artworkEnd)}\nreturn { cacheArtwork };`;
+  const { cacheArtwork } = new Function("app", "imageStorage", "window", "makeThumbnail", "atob", "Blob", "Uint8Array", "setTimeout", code)(
+    { key: "screenmark" }, "posters", window, async () => ({ base64Content: "AQID", mimeType: "image/webp" }), global.atob, Blob, Uint8Array, setTimeout
+  );
+  const item = { id: "posters-only", image: "https://img.test/poster.jpg", backdrop: "https://img.test/backdrop.jpg", cachedDetails: { sections: [{ kind: "gallery", title: "Screenshots", items: [{ image: "https://img.test/shot.jpg" }] }] } };
+  const result = await cacheArtwork(item);
+  assert.equal(result.total, 2);
+  assert.deepEqual(writes.map(row => row[0]).sort(), ["posters-only:p", "screenmark:art:posters-only:backdrop"].sort());
+  assert.equal(artworkWrites.length, 2);
 });

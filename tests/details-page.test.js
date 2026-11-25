@@ -129,19 +129,37 @@ test("detail renderer can validate blob URLs against the active session artwork 
   assert.match(context, /isLocalImageUrlAvailable: localImageUrlAvailable/);
 });
 
-function renderLoadedDetails(categoryKey, { castOnline, sections = [] }) {
-  const window = { SplitAppDates: { text: value => String(value ?? "") }, SplitAppLibrary: { episodeInfo: () => null } };
+function renderLoadedDetails(categoryKey, { castOnline, sections = [], metadataMode = "", detailTab = "cast", localImageData = {} }) {
+  const window = { SplitAppDates: { text: value => String(value ?? "") }, SplitAppLibrary: { episodeInfo: () => null },
+    SplitAppImageMarkup: (item, source, alt, fallback, className, episode) => /^https?:/i.test(source)
+      ? `<img data-deferred-image data-lazy-src="${source}"${episode?.id != null ? ` data-local-episode-id="${episode.id}"` : ""} alt="${alt}">`
+      : `<img src="${source}" alt="${alt}">` };
   const contextVm = vm.createContext({ window, URL, Promise, Map, Set, Object, Array, String, Number, Math, Date, RegExp, Error, JSON, encodeURIComponent });
   vm.runInContext(metadataSource, contextVm, { filename: "metadata.js" });
   vm.runInContext(pageSource, contextVm, { filename: "details.js" });
-  const item = { id: "i1", title: "Saved title", category: categoryKey, metadataSource: "tvmaze", providerId: "1", status: "Backlog", progress: 0, goal: 0, watchedEpisodeIds: [] };
+  const item = { id: "i1", title: "Saved title", category: categoryKey, metadataSource: "tvmaze", providerId: "1", status: "Backlog", progress: 0, goal: 0, watchedEpisodeIds: [], localImageData };
   const esc = value => String(value ?? "").replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
   return window.SplitAppPages.details({
     detailPreview: null, items: [item], detailItemId: item.id, detailReturnPage: "series", detailData: { title: item.title, sections, fields: [], facts: {} },
     detailLoading: false, detailError: "", detailEditMode: false, category: () => ({ statuses: ["Backlog", "Completed"], unit: "episodes" }), labelCategory: key => key,
-    prefs: {}, roles: { queued: "Backlog", active: "Playing", hold: "On Hold", dropped: "Dropped", done: "Completed" }, esc, detailCastOnline: castOnline, detailTab: "cast", detailStackSize: 0
+    prefs: { metadataMode }, roles: { queued: "Backlog", active: "Playing", hold: "On Hold", dropped: "Dropped", done: "Completed" }, esc, detailCastOnline: castOnline, detailTab, detailStackSize: 0
   });
 }
+
+test("offline title Overview and Episodes render local artwork only", () => {
+  const remote = "https://images.example/still.jpg";
+  const overview = renderLoadedDetails("series", { castOnline: false, metadataMode: "offline", detailTab: "overview", sections: [
+    { kind: "gallery", title: "Screenshots", items: [{ title: "Saved still", image: remote }] }
+  ], localImageData: { "cachedDetails.sections.0.items.0.image": "blob:cached-still" } });
+  assert.match(overview, /data-detail-image-src="blob:cached-still"/);
+  assert.doesNotMatch(overview, /images\.example\/still\.jpg/);
+
+  const episodes = renderLoadedDetails("series", { castOnline: false, metadataMode: "offline", detailTab: "episodes", sections: [
+    { kind: "episodes", items: [{ id: "ep1", season: 1, number: 1, title: "Pilot", image: remote }] }
+  ] });
+  assert.doesNotMatch(episodes, /images\.example\/still\.jpg/);
+  assert.doesNotMatch(episodes, /src="https:\/\//);
+});
 
 test("Cast & Crew tab is a lazy placeholder while online and hidden while offline; cast is never needed in saved data", () => {
   const online = renderLoadedDetails("series", { castOnline: true });
@@ -199,4 +217,24 @@ test("ScreenMark exports use title terminology and serialize one export at a tim
   assert.doesNotMatch(app, /Exported \$\{items\.length\} games\./);
   assert.match(app, /async function exportNames\(format\)[\s\S]*?if \(exportRunning\)[\s\S]*?exportNamesBody/);
   assert.match(app, /async function exportList\(options = \{\}\)[\s\S]*?if \(exportRunning\)[\s\S]*?exportListBody/);
+});
+
+test("detail swipe tab selection advances one visible tab and stops at either end", () => {
+  const window = { SplitAppPages: {} };
+  const context = vm.createContext({ window, URL, Promise, Map, Set, Object, Array, String, Number, Math, Date, RegExp, Error, JSON, encodeURIComponent });
+  vm.runInContext(pageSource, context, { filename: "details.js" });
+  const next = window.SplitAppPages.adjacentDetailTab;
+  const tabs = ["overview", "episodes", "ratings", "cast"];
+  assert.equal(next(tabs, "episodes", 1), "ratings");
+  assert.equal(next(tabs, "episodes", -1), "overview");
+  assert.equal(next(tabs, "cast", 1), null);
+  assert.equal(next(tabs, "overview", -1), null);
+  assert.equal(next(tabs, "missing", 1), null);
+});
+
+test("mobile detail swipes respect nested horizontal scrollers before switching tabs", () => {
+  const app = fs.readFileSync(path.join(__dirname, "../frontend/app.js"), "utf8");
+  assert.match(app, /\$\("#page-content"\)\.addEventListener\("touchstart", event => \{[\s\S]*?capture: true, passive: true/);
+  assert.match(app, /rowCanScroll\(swipe, dx\)/);
+  assert.match(app, /adjacentDetailTab\(keys, current, dx < 0 \? 1 : -1\)/);
 });

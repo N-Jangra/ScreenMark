@@ -2,7 +2,65 @@
 
 All notable changes are recorded here. The project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [0.2.1] — 2026-11-21
+
+### Fixed
+
+- Keep deferred title, episode, and profile artwork on saved local copies while offline; failed local lookups now leave the image placeholder instead of requesting a remote URL.
+- Refresh selected-folder title image references when the root database has a non-empty but incomplete list, so missing poster paths resolve from the per-title index offline.
+- After the library is fully restored, mirror artwork already available in IndexedDB into the selected folder and relink existing image-only title folders in a local-only background pass.
+- Add selected-folder artwork repair to copy existing IndexedDB artwork into per-title folders, relink artwork-only folders, and rebuild missing indexes without fetching images online.
+- Include locally selected profile avatar and background images in portable backups and restore them from backup files.
+- Ensure artwork found only in IndexedDB or the selected title folder is embedded in `.sqx` transfers for offline restore.
+- Restrict the Change cover picker to art already saved in IndexedDB or the selected database folder. It no longer displays remote-only images or tells users to open a title online to populate the picker.
+- Plan per-title restore patches through bounded Rust batches; existing title values are kept and only empty fields are filled from the transfer.
+- Hydrate the profile page's visible posters and selected avatar/background from IndexedDB or the selected folder on demand, without using remote images.
+- Read the IndexedDB thumb cache before selected-folder artwork so profile cards can reuse images already shown offline on detail pages.
+- Bound profile image hydration to four visible titles and two concurrent local reads to avoid large-library memory spikes; apply the same local-only hydration in Edit profile.
+- Rebuild selected-folder title indexes for artwork-only legacy directories, reusing existing hidden artwork files.
+- Retry linking stable artwork filenames into indexes after the standard folder sync pass.
+- Resolve profile editor title previews from IndexedDB or the selected-folder copy only; do not load remote images in the offline picker.
+- Mirror URL-only saved artwork into the selected folder after consulting IndexedDB first, and keep each stored image's MIME extension in its filename.
+- Rewrite `.nomedia` during every selected-folder sync so mirrored artwork remains hidden from gallery apps.
+- Sanitize device-local paths and stale blob URLs through the bounded Rust transfer bridge during backup export and restore; portable image attachments stay intact.
+- Hydrate saved detail covers and backdrops before converting the full gallery, so series with many episode stills show their local hero artwork promptly. Gallery art loads afterward; episode thumbnails stay on their separate Blob URL path rather than being copied into large base64 detail payloads.
+- Keep the canonical poster URL when a hydrated local `blob:` cover is attached to the in-memory title, so cache backfill can still persist the poster for later detail/offline use.
+- Resume bounded artwork backfill when Android regains connectivity; do not duplicate episode stills in the detail-art cache, and keep cover/backdrop persistence enabled in Posters and covers only mode.
+- Reopen an expired list poster from the selected title's saved folder before the detail screen falls back to a remote URL.
+- Reattach locally cached gallery and episode artwork by source URL as well as its positional detail path, so shifted section indexes do not hide valid saved images. TVmaze poster lookups also match the same asset across its `original_untouched` and `medium_*` URL variants.
+- Keep detail posters, backdrops and gallery artwork in a byte- and row-bounded IndexedDB store separate from list thumbnails. Migrate recoverable legacy Blobs by source signature and remove detail art when its library title is deleted; trim older additions first.
+- Newly fetched detail metadata now queues its poster, backdrop, and gallery artwork for persistent local caching immediately. Previously the first detail fetch saved image URLs but only queued episode stills, leaving detail posters and screenshots unavailable offline until a later open or background sync.
+- Removed an unused image lookup that generated keys for a Blob cache path the app never writes; detail images now use the same `artworkCacheEntries` keys as cache writes and hydration.
+- Detail posters now use the same IndexedDB signature as the shared list-poster cache. Artwork download URLs remain separate from the cache identity, so a poster saved from a folder or earlier cache fill is found when its detail page opens offline.
+- Android now checks a folder-backed local poster after an IndexedDB cache miss before trying a remote URL. This avoids slow or missing artwork when the device has no usable internet but still reports itself online.
+- Favorite setup opens consistently from the empty state; favorite cards expose a direct toggle control.
+- Moving a title to Watchlist clears progress and the stale last-progress timestamp.
+- Profile editing adds focused random-from-selection and random-from-this-title choices and persists photo and cover selections.
+- Detail pages support touch swipes across overview, episode/media, ratings, cast and achievement sections.
+- Artwork cache URLs are safely revoked with recoverable sources and offline artwork fallbacks.
+- Discover caches provider shelves for a day and preserves search results when returning from detail pages.
+- Movies and Shows sync lightweight provider metadata first, then refresh full details in the background.
+- Delete waits for durable persistence before leaving the current screen; year and populated-source filters are available on movie/show collections and favorites.
+- Achievement sharing has native and fallback transports; back links have no underline across app pages.
+- Offline collection refresh no longer jumps back to the top; Change Cover prioritizes saved local images.
+- Added a configurable limit for cached thumbnails and episode stills, with an unlimited option. Full detail galleries and selected-folder artwork stay separate; cache trimming removes older additions first.
+- Movie and series Favorites progress bars render at their saved widths without fill animations.
+- Achievement targets are recalibrated: Show vault 100, Television archive 150, Binge master 2,000, Television titan 3,000, Pilot machine 150, Every decade 6, Time skipper 10 years, Era collector 20 years, Every year 40 years, Wild taste 10, World mapper 25, and Atlas complete 50.
+- Show and movie metadata sync can be managed separately; each run only refreshes its selected media type.
+- Discover requires a firmer horizontal swipe so vertical scrolling does not switch pages accidentally.
+- Shows and Movies collections scroll without blinking, and their progress bars remain static.
+- Achievement badge grids use three columns on phones and wider screens.
+- Artwork cache hits use read-only IndexedDB transactions; bounded artwork caches evict oldest-added entries first.
+- Rust detail-cache hits no longer change eviction order; the disposable native cache uses FIFO while IndexedDB remains authoritative, including in browser builds.
+
+### Changed
+
+- Added the optional ARM64 Rust detail cache as a bounded, revision-checked FIFO read-through layer. IndexedDB remains durable and is used when the native cache is absent or misses.
+- Large detail payloads are released from the in-memory item after five idle minutes; full details stay in IndexedDB and rehydrate when reopened. Profile shelves reuse their sorted title rows until library data changes.
+- Profile edit choices now use compact phone-friendly two-column controls with room above the bottom navigation.
+
 ## [0.2.0] — 2026-11-18
+
 
 ### Added
 

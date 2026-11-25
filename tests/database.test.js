@@ -48,11 +48,37 @@ test("creates current stores, migrates old indexes and removes the retired share
   old.close();
   await core.open();
   const db = await core.open();
-  assert.equal(db.version, 8);
-  assert.deepEqual(Array.from(db.objectStoreNames).sort(), ["details", "images", "items", "meta", "thumbs"]);
+  assert.equal(db.version, 10);
+  assert.deepEqual(Array.from(db.objectStoreNames).sort(), ["detail-art", "details", "images", "items", "meta", "thumbs"]);
   const items = db.transaction("items").objectStore("items");
   assert.deepEqual(Array.from(items.indexNames), ["sourceCategoryProvider"]);
+  assert.deepEqual(Array.from(db.transaction("thumbs").objectStore("thumbs").indexNames), ["at", "sig"]);
   db.close();
+});
+
+test("detail artwork is linked by source signature and remains outside the bounded thumbnail cache", async () => {
+  const { core } = makeCore();
+  const url = "https://images.example/poster.webp", blob = new Blob(["poster-bytes"], { type: "image/webp" });
+  await core.putThumbs([["old-positional-key", url, blob]]);
+  const indexed = await core.getThumbsBySignature([url]);
+  assert.equal(indexed[0][0], url);
+  assert.equal(indexed[0][1].size, blob.size);
+  await core.putDetailArtwork([["stable-item-url-key", url, blob, "item-1"]]);
+  const saved = await core.getDetailArtwork([["stable-item-url-key", url]]);
+  assert.equal(saved[0][0], "stable-item-url-key");
+  assert.equal(saved[0][1].size, blob.size);
+  await core.deleteThumbs(["old-positional-key"]);
+  assert.equal((await core.getDetailArtwork([["stable-item-url-key", url]]))[0][1].size, blob.size);
+  assert.equal(await core.trimDetailArtwork(0, 0), 1);
+  assert.deepEqual(plain(await core.getDetailArtwork([["stable-item-url-key", url]])), []);
+});
+
+test("deleting a library item also deletes its separately cached detail artwork", async () => {
+  const { core } = makeCore(), blob = new Blob(["x"], { type: "image/webp" }), url = "https://images.example/x.webp";
+  await core.save({ items: [{ id: "remove-me", title: "Temp" }], history: [], preferences: {} });
+  await core.putDetailArtwork([["remove-me:stable-art", url, blob, "remove-me"]]);
+  await core.save({ items: [], history: [], preferences: {} });
+  assert.deepEqual(plain(await core.getDetailArtwork([["remove-me:stable-art", url]])), []);
 });
 
 test("loads empty state, saves changed rows, skips no-op writes and returns persisted metadata", async () => {
@@ -204,6 +230,31 @@ test("thumbnail queries validate signatures, ignore invalid blobs and support de
   assert.deepEqual(plain(await core.listThumbKeys()), []);
 });
 
+test("thumbnail cache reads stay read-only and cache limit evicts oldest rows", async () => {
+  const { core } = makeCore();
+  const blob = new Blob(["thumb"]);
+  await core.putThumbs([["old", "1", blob], ["middle", "1", blob], ["new", "1", blob]]);
+  const db = await core.open();
+  const tx = db.transaction("thumbs", "readwrite"), store = tx.objectStore("thumbs");
+  for (const [key, at] of [["old", 1], ["middle", 2], ["new", 3]]) {
+    const row = await new Promise(resolve => { const request = store.get(key); request.onsuccess = () => resolve(request.result); });
+    row.at = at;
+    store.put(row);
+  }
+  await new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); });
+
+  assert.equal((await core.getThumbs([["old", "1"]])).length, 1);
+  assert.equal(await core.trimThumbs(2), 1);
+  assert.deepEqual(plain((await core.listThumbKeys()).map(([key]) => key).sort()), ["middle", "new"]);
+
+  assert.equal(await core.setThumbLimit(1), 1);
+  assert.equal((await core.listThumbKeys()).length, 1);
+  assert.equal(await core.setThumbLimit(0), 0);
+  await core.putThumbs([["extra", "1", blob]]);
+  assert.equal((await core.listThumbKeys()).length, 2, "unlimited mode retains new thumbnails without trimming");
+  assert.equal(await core.trimThumbs(0), 0, "zero explicitly means unlimited");
+});
+
 test("data worker dispatches every database operation and rejects unknown operations", async () => {
   const { core, context, self } = makeCore();
   self.SplitAppIDBCore = core;
@@ -220,11 +271,13 @@ test("data worker dispatches every database operation and rejects unknown operat
   assert.equal((await call(5, "putThumbs", [[["w", "sig", blob]]])).ok, true);
   assert.equal((await call(6, "getThumbs", [[["w", "sig"]]])).result.length, 1);
   assert.equal((await call(7, "listThumbKeys")).result.length, 1);
-  assert.equal((await call(8, "deleteThumbs", [["w"]])).ok, true);
-  assert.deepEqual(plain((await call(9, "listThumbKeys")).result), []);
-  assert.equal((await call(10, "clearThumbs")).ok, true);
-  assert.equal((await call(11, "removeEverything")).ok, false);
-  assert.match((await call(11, "removeEverything")).error, /Unknown data worker op/);
+  assert.equal((await call(8, "setThumbLimit", [1])).ok, true);
+  assert.equal((await call(9, "trimThumbs", [1])).ok, true);
+  assert.equal((await call(10, "deleteThumbs", [["w"]])).ok, true);
+  assert.deepEqual(plain((await call(11, "listThumbKeys")).result), []);
+  assert.equal((await call(12, "clearThumbs")).ok, true);
+  assert.equal((await call(13, "removeEverything")).ok, false);
+  assert.match((await call(13, "removeEverything")).error, /Unknown data worker op/);
 });
 
 test("reports a blocked schema upgrade promptly instead of hanging", async () => {

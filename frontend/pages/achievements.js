@@ -14,14 +14,14 @@
     ["source-sampler", "Source sampler", "Discover titles from different catalogues.", m => m.sources, "catalogue sources", [[2, "Two channels", 50], [4, "Source scout", 125], [8, "Wide receiver", 275]]],
     ["year-hopper", "Time traveller", "Watch stories from across the decades.", m => m.years, "release years", [[3, "Across time", 50], [8, "Decade hopper", 125], [15, "Time traveller", 275]]],
     ["art-collector", "Frame collector", "Build a watchlist with cover art to match.", m => m.art, "titles with artwork", [[1, "First frame", 50], [10, "Gallery wall", 125], [50, "Art house", 275]]],
-    ["binge-master", "Binge master", "Keep going, one episode at a time.", m => m.episodes, "episodes watched", [[1000, "Long weekend", 75], [5000, "Binge master", 175], [10000, "Television titan", 325]]],
+    ["binge-master", "Binge master", "Keep going, one episode at a time.", m => m.episodes, "episodes watched", [[1000, "Long weekend", 75], [2000, "Binge master", 175], [3000, "Television titan", 325]]],
     ["loved-finished", "Loved and finished", "Finish the stories you marked as favourites.", m => m.favoriteDone, "favourites finished", [[1, "Worth the watch", 75], [5, "Heart of gold", 175], [20, "Cherished classics", 300]]],
     ["series-starter", "Series starter", "Start watching more than one show.", m => m.seriesStarted, "series started", [[1, "Episode one", 50], [10, "Many shows deep", 125], [25, "Watch-everything", 275]]],
     ["marathon-run", "Marathon run", "Go deep on a single series.", m => m.longestSeries, "episodes in one series", [[10, "Hooked", 75], [50, "Long runner", 175], [150, "Saga survivor", 325]]],
     ["double-feature", "Double life", "Balance movies and series in one library.", m => Math.min(m.movies, m.series), "of each kind", [[1, "Both worlds", 50], [5, "Balanced diet", 125], [20, "Screen all-rounder", 275]]],
     ["new-release", "Fresh premiere", "Keep up with recent releases.", m => m.recent, "recent titles", [[1, "Just out", 50], [5, "Trend watcher", 125], [20, "Premiere regular", 275]]],
     ["classic-collector", "Classic collector", "Preserve the older favourites.", m => m.classics, "pre-2000 titles", [[1, "Golden age", 50], [5, "Classic taste", 125], [20, "Film historian", 275]]],
-    ["decade-diver", "Decade diver", "Spread your library across decades.", m => m.decades, "decades", [[2, "Two eras", 50], [4, "Era hopper", 125], [7, "Every decade", 275]]],
+    ["decade-diver", "Decade diver", "Spread your library across decades.", m => m.decades, "decades", [[2, "Two eras", 50], [4, "Era hopper", 125], [6, "Every decade", 275]]],
     ["grand-library", "Grand library", "Build a watchlist that never runs dry.", m => m.titles, "titles saved", [[50, "Packed queue", 100], [150, "Media vault", 200], [400, "Endless catalogue", 350]]],
     ["show-closer", "Show closer", "Finish whole series, start to end.", m => m.seriesDone, "series completed", [[10, "Season sealer", 100], [30, "Series survivor", 200], [75, "Finale veteran", 350]]],
     ["cinema-buff", "Cinema buff", "Make a habit of finishing movies.", m => m.moviesDone, "movies watched", [[50, "Regular", 100], [150, "Cinephile", 200], [400, "Projectionist", 350]]],
@@ -31,12 +31,12 @@
     ["season-collector", "Season collector", "Finish seasons by the dozen.", m => m.seasonsDone, "seasons completed", [[50, "Season hoarder", 100], [100, "Season veteran", 200], [250, "Season legend", 350]]],
     ["long-runner-fan", "Long-runner fan", "Stick with shows that never end.", m => m.longSeries, "series with 50+ episodes watched", [[1, "In for the long haul", 75], [5, "Endless viewer", 175], [15, "Never-ending fan", 325]]],
     ["endgame", "Endgame", "Finish a huge number of stories.", m => m.completed, "titles finished", [[150, "Veteran", 150], [300, "Elite finisher", 250], [500, "Endgame legend", 400]]],
-    ["pilot-hunter", "Pilot hunter", "Sample pilots from many different shows.", m => m.seriesStarted, "series started", [[50, "Pilot sampler", 100], [100, "Pilot hunter", 200], [250, "Pilot machine", 350]]],
-    ["genre-cartographer", "Genre cartographer", "Map out every corner of storytelling.", m => m.genres, "genres and tags", [[25, "Wide taste", 150], [50, "World mapper", 250], [100, "Atlas complete", 400]]],
+    ["pilot-hunter", "Pilot hunter", "Sample pilots from many different shows.", m => m.seriesStarted, "series started", [[50, "Pilot sampler", 100], [100, "Pilot hunter", 200], [150, "Pilot machine", 350]]],
+    ["genre-cartographer", "Genre cartographer", "Map out every corner of storytelling.", m => m.genres, "genres and tags", [[10, "Wide taste", 150], [25, "World mapper", 250], [50, "Atlas complete", 400]]],
     ["cover-wall", "Cover wall", "Fill your library with artwork.", m => m.art, "titles with artwork", [[100, "Gallery wall", 150], [250, "Museum floor", 250], [500, "Grand exhibition", 400]]],
-    ["time-machine", "Time machine", "Collect stories from across the years.", m => m.years, "release years", [[25, "Time skipper", 150], [50, "Era collector", 250], [80, "Every year", 400]]],
+    ["time-machine", "Time machine", "Collect stories from across the years.", m => m.years, "release years", [[10, "Time skipper", 150], [20, "Era collector", 250], [40, "Every year", 400]]],
     ["film-library", "Film library", "Build a serious movie collection.", m => m.movies, "movies collected", [[100, "Reel stack", 150], [250, "Film vault", 250], [500, "Cinema archive", 400]]],
-    ["series-library", "Series library", "Build a serious show collection.", m => m.series, "series collected", [[100, "Box-set shelf", 150], [250, "Show vault", 250], [500, "Television archive", 400]]],
+    ["series-library", "Series library", "Build a serious show collection.", m => m.series, "series collected", [[100, "Box-set shelf", 150], [100, "Show vault", 250], [150, "Television archive", 400]]],
     ["story-finisher", "Story finisher", "Bring more complete stories to your library.", m => m.completed, "finished titles", [[10, "Closing credits", 75], [50, "Seasoned finisher", 175], [100, "Story finisher", 325]]]
   ];
   const metrics = (items, roles = {}) => {
@@ -238,7 +238,9 @@
   const wrapText = (ctx, text, maxWidth) => { const lines = []; let line = ""; String(text).split(/\s+/).filter(Boolean).forEach(word => { const next = line ? `${line} ${word}` : word; if (ctx.measureText(next).width > maxWidth && line) { lines.push(line); line = word; } else line = next; }); if (line) lines.push(line); return lines; };
   const loadImage = async src => {
     let url = src, revoke = false;
-    try { const res = await fetch(src); if (res.ok) { url = URL.createObjectURL(new Blob([await res.text()], { type: "image/svg+xml" })); revoke = true; } } catch (_) {}
+    try { const res = await fetch(src); if (!res.ok) throw new Error("Badge image request failed."); url = URL.createObjectURL(new Blob([await res.text()], { type: "image/svg+xml" })); revoke = true; } catch (_) {
+      try { const response = await fetch(src, { cache: "force-cache" }); if (response.ok) url = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(await response.text())}`; } catch (_) {}
+    }
     return new Promise((resolve, reject) => { const img = new Image(); img.onload = () => { resolve(img); if (revoke) setTimeout(() => URL.revokeObjectURL(url), 2000); }; img.onerror = () => reject(new Error("Could not load the badge image.")); img.src = url; });
   };
   const shareImage = async (items, roles, id) => {

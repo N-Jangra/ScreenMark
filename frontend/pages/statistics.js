@@ -16,7 +16,28 @@
     const episodesOf = item => Number(item.facts?.episodeCount) || (unitOf(item) === "episodes" ? Number(item.goal) || 0 : 0);
     const totalOf = item => Number(item.facts?.totalMinutes) || (unitOf(item) === "minutes" ? runtimeOf(item) : episodesOf(item) * runtimeOf(item));
     const watchedOf = item => item.status === roles.done ? totalOf(item) : unitOf(item) === "minutes" ? Math.min(Number(item.progress) || 0, totalOf(item) || Infinity) : (Number(item.progress) || 0) * runtimeOf(item);
+    const durationMarkup = minutes => {
+      let hours = Math.max(0, Math.floor((Number(minutes) || 0) / 60));
+      const months = Math.floor(hours / 720); hours %= 720;
+      const days = Math.floor(hours / 24); hours %= 24;
+      return `<span class="profile-time-value"><strong>${months}</strong><small>MONTHS</small></span><span class="profile-time-value"><strong>${days}</strong><small>DAYS</small></span><span class="profile-time-value"><strong>${hours}</strong><small>HOURS</small></span>`;
+    };
     const durText = minutes => { const m = Math.round(minutes); if (m <= 0) return "0 h"; if (m < 60) return `${m} min`; const h = Math.floor(m / 60), r = m % 60; return h >= 100 || !r ? `${h} h` : `${h}h ${r}m`; };
+    const allSeries = allItems.filter(item => item.category === "series"), allMovies = allItems.filter(item => item.category === "movie");
+    const seriesTimeMinutes = allSeries.reduce((sum, item) => {
+      const episodes = Number(item.facts?.episodeCount) || Number(item.goal) || 0;
+      const progress = Math.max(0, Number(item.progress) || 0);
+      const watched = item.status === roles.done ? Math.max(episodes, progress) : progress;
+      const runtime = Number(item.facts?.runtimeMinutes) || (Number(item.facts?.totalMinutes) && episodes ? Number(item.facts.totalMinutes) / episodes : 0);
+      return sum + watched * runtime;
+    }, 0);
+    const movieTimeMinutes = allMovies.reduce((sum, item) => {
+      const totalMinutes = Number(item.facts?.totalMinutes) || Number(item.facts?.runtimeMinutes) || 0;
+      const watched = item.status === roles.done ? totalMinutes : Math.min(Math.max(0, Number(item.progress) || 0), totalMinutes || Infinity);
+      return sum + watched;
+    }, 0);
+    const timeCard = (label, minutes, note) => `<article class="stats-reference-card stats-reference-number"><h2>${label}</h2><div class="profile-time-values">${durationMarkup(minutes)}</div><p>${note}</p></article>`;
+    const timeSummary = `<div class="stats-time-summary">${timeCard("Series time", seriesTimeMinutes, "Based on tracked episode progress")}${timeCard("Movie time", movieTimeMinutes, "Based on completed movies and saved progress")}</div>`;
     // ---- Activity
     const month = statsRange === "month", rangeDays = month ? 30 : 7;
     const dayKey = date => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
@@ -108,7 +129,7 @@
     const mediaTabs = `<nav class="stats-media-tabs" role="tablist" aria-label="Statistics category"><button type="button" role="tab" aria-selected="${isShowStats}" class="${isShowStats ? "active" : ""}" data-stats-category="series">Shows</button><button type="button" role="tab" aria-selected="${!isShowStats}" class="${!isShowStats ? "active" : ""}" data-stats-category="movie">Movies</button></nav>`;
     const statsBoard = `<div class="stats-reference-board"><article class="stats-reference-card stats-reference-chart-card"><h2>${topChartTitle}</h2>${chartMarkup(topChartRows, isShowStats ? "HOURS BY SHOW" : "HOURS BY MOVIE")}</article>${bigNumberCard(isShowStats ? "Total episodes watched" : "Movies watched", isShowStats ? mediaEpisodesWatched.toLocaleString() : mediaCompleted.toLocaleString(), isShowStats ? `Across ${mediaItems.length} ${mediaPlural}` : `Completed from ${mediaItems.length} saved ${mediaPlural}`)}<article class="stats-reference-card stats-reference-chart-card"><h2>${lowerChartTitle}</h2>${chartMarkup(lowerChartRows, isShowStats ? "EPISODES BY SHOW" : "HOURS BY MOVIE")}</article>${marathonPanel}${bigNumberCard(`Added ${mediaPlural}`, mediaItems.length.toLocaleString(), `${mediaWatching} currently ${isShowStats ? "watching" : "in progress"}`)}${tableCard(`Top ${isShowStats ? "show" : "movie"} genres`, "GENRE", isShowStats ? "SHOWS" : "MOVIES", mediaGenreRows, `Genre details for your ${mediaPlural} will appear here.`)}${tableCard(isShowStats ? "Top show networks" : "Top movie studios", isShowStats ? "NETWORK" : "STUDIO", isShowStats ? "SHOWS" : "MOVIES", networkRows, `Provider details for your ${mediaPlural} will appear here.`)}</div>`;
     const statsTaste = tableCard(`${isShowStats ? "Shows" : "Movies"} by decade`, "DECADE", "TITLES", mediaDecadeRows, `Release dates for your ${mediaPlural} will appear here.`);
-    const overview = `<section class="stats-overview"><header class="detail-page-heading analytics-page-heading">${statisticsBack}<strong>Statistics</strong><span class="stats-subpage-badge">${total} ${nounPlural.toUpperCase()}</span></header>${mediaTabs}${statsBoard}${statsTaste}</section>`;
+    const overview = `<section class="stats-overview"><header class="detail-page-heading analytics-page-heading">${statisticsBack}<strong>Statistics</strong><span class="stats-subpage-badge">${total} ${nounPlural.toUpperCase()}</span></header>${timeSummary}${mediaTabs}${statsBoard}${statsTaste}</section>`;
     const pages = {
       activity: { title: "Activity", subtitle: "See how your library has changed over the selected period.", badge: `${activityTotal} UPDATES`, body: `<div class="stats-activity-toolbar">${rangeSwitch}<span>${month ? "Last 30 days" : "Last 7 days"}</span></div>${activityPanel}` }
     };

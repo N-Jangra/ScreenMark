@@ -113,7 +113,21 @@
     if (localPreview) {
       const endpoint = new URL(url);
       const localHttp = endpoint.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(endpoint.hostname);
-      response = await fetchWithTimeout(localHttp || directPreview ? endpoint.href : `/proxy?url=${encodeURIComponent(url)}`, { method, headers, body: options.body, signal: options.signal, followRedirect: options.followRedirect, timeoutMs: options.timeoutMs }, responseType);
+      const requestOptions = { method, headers, body: options.body, signal: options.signal, followRedirect: options.followRedirect, timeoutMs: options.timeoutMs };
+      if (localHttp || directPreview) response = await fetchWithTimeout(endpoint.href, requestOptions, responseType);
+      else {
+        response = await fetchWithTimeout(`/proxy?url=${encodeURIComponent(url)}`, requestOptions, responseType);
+        // A browser opened from a static workspace preview may not be served by
+        // ScreenMark's local proxy. Retry direct so CORS-enabled providers still
+        // work; sources that require the proxy keep the actionable error below.
+        if ([404, 405, 501].includes(Number(response.response.status))) {
+          try { response = await fetchWithTimeout(url, requestOptions, responseType); }
+          catch (error) {
+            if (options.signal?.aborted) throw error;
+            throw new Error("The web preview metadata proxy is unavailable. Start ScreenMark with npm run serve for providers that require it.");
+          }
+        }
+      }
     } else if (filePreview) {
       try {
         response = await fetchWithTimeout(`${fileProxy}${encodeURIComponent(url)}`, { method, headers, body: options.body, signal: options.signal, followRedirect: options.followRedirect, timeoutMs: options.timeoutMs }, responseType);

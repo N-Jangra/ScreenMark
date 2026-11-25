@@ -1,6 +1,11 @@
 // Source-rich detail screen shared by the split apps.
 (() => {
   window.SplitAppPages = window.SplitAppPages || {};
+  window.SplitAppPages.adjacentDetailTab = (tabs, current, direction) => {
+    const rows = Array.isArray(tabs) ? tabs : [];
+    const index = rows.findIndex(tab => String(tab?.key ?? tab) === String(current));
+    return index < 0 ? null : rows[index + (Number(direction) < 0 ? -1 : 1)] ?? null;
+  };
   const ratingsLayoutIcon = direction => direction === "horizontal"
     ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/><path d="M7 4v4m5-4v4m5-4v4"/></svg>`
     : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 4v16m6-16v16m6-16v16"/><path d="M4 7h4m-4 5h4m-4 5h4"/></svg>`;
@@ -36,7 +41,19 @@
     };
     const availableLocalImage = value => /^blob:/i.test(String(value || "")) && context.isLocalImageUrlAvailable?.(value) === false ? "" : value || "";
     const localImageAt = (item, key) => availableLocalImage(item?.localImageData?.[key]);
-    const savedEpisodeImage = (item, episode) => episode?.id == null || isSeriesArtwork(item, episode.image) ? "" : localImageAt(item, `cachedDetails.episodesById.${String(episode.id)}.image`);
+    const detailImageSource = value => {
+      const image = safeImage(value);
+      const offline = context.prefs?.metadataMode === "offline" || (typeof navigator !== "undefined" && navigator.onLine === false);
+      return offline && /^https?:\/\//i.test(image) ? "" : image;
+    };
+    const detailImageMarkup = (item, value, alt = "", className = "detail-art-image", episode = null) => {
+      const image = detailImageSource(value);
+      if (!image) return "";
+      return renderImage
+        ? renderImage(item, image, alt, "", className, episode, item)
+        : `<img class="${esc(className)}" src="${esc(image)}" alt="${esc(alt)}" loading="lazy" decoding="async" onerror="this.hidden=true">`;
+    };
+    const savedEpisodeImage = (item, episode) => episode?.id == null || isSeriesArtwork(item, episode.image) ? "" : localImageAt(item, `cachedDetails.episodesById.${String(episode.id)}.image`) || localImageAt(item, `imageUrl:${episode.image || ""}`);
 
     const detailValue = value => Array.isArray(value)
       ? value.map(detailValue).filter(Boolean).join(", ")
@@ -132,11 +149,12 @@
         const all = list.length > 0 && done === list.length, pct = list.length ? Math.round(done / list.length * 100) : 0;
         const ids = list.map(row => row.id).join(","), year = info.premiere ? String(info.premiere).slice(0, 4) : "";
         const rowsHtml = `<ul class="episode-list">${list.map(row => {
-          const watched = watchedIds.has(String(row.id)), rowImage = isSeriesArtwork(item, row.image) ? "" : row.image, thumb = safeImage(savedEpisodeImage(item, row) || localImageAt(item, `cachedDetails.sections.${sectionIndex}.items.${sourceIndexById.get(String(row.id))}.image`) || rowImage);
+          const watched = watchedIds.has(String(row.id)), rowImage = isSeriesArtwork(item, row.image) ? "" : row.image, thumb = detailImageSource(savedEpisodeImage(item, row) || localImageAt(item, `cachedDetails.sections.${sectionIndex}.items.${sourceIndexById.get(String(row.id))}.image`) || rowImage);
+          const thumbMarkup = thumb ? detailImageMarkup(item, thumb, `${row.title || "Episode"} still`, "episode-art-image", row) : "";
           const upcoming = Boolean(window.SplitAppLibrary.isUpcoming?.(row)) && !watched;
           const check = canToggle ? upcoming ? `<span class="episode-countdown" aria-label="Airs in ${esc(episodeCountdown(row))}">${esc(episodeCountdown(row))}</span>` : `<button type="button" class="episode-check ${watched ? "is-watched" : ""}" data-episode-toggle data-episode-id="${esc(row.id)}" data-episode-title="${esc(`S${row.season}E${row.number} ${row.title}`)}" role="checkbox" aria-checked="${watched}" aria-label="Mark ${esc(row.title)} ${watched ? "unwatched" : "watched"}">${watched ? "✓" : ""}</button>` : "";
           const meta = [window.SplitAppDates.text(row.airdate), row.runtime ? `${row.runtime}m` : ""].filter(Boolean).join("  ");
-          return `<li class="episode-row${watched ? " is-watched" : ""}">${refButton(row.ref || { type: "episode", id: row.id }, "episode-main", `<span class="episode-thumb">${thumb ? `<img src="${esc(thumb)}" alt="" loading="lazy" decoding="async" onerror="this.hidden=true">` : ""}</span><span class="episode-text"><strong>S${esc(row.season)}·E${esc(row.number)} — ${esc(row.title)}</strong><small>${esc(meta)}${row.rating ? ` <b class="episode-rating ${ratingTone(row.rating)}">★ ${Number(row.rating).toFixed(1)}</b>` : ""}</small>${row.description ? `<em>${esc(row.description)}</em>` : ""}</span>`)}${check}</li>`;
+          return `<li class="episode-row${watched ? " is-watched" : ""}">${refButton(row.ref || { type: "episode", id: row.id }, "episode-main", `<span class="episode-thumb">${thumbMarkup}</span><span class="episode-text"><strong>S${esc(row.season)}·E${esc(row.number)} — ${esc(row.title)}</strong><small>${esc(meta)}${row.rating ? ` <b class="episode-rating ${ratingTone(row.rating)}">★ ${Number(row.rating).toFixed(1)}</b>` : ""}</small>${row.description ? `<em>${esc(row.description)}</em>` : ""}</span>`)}${check}</li>`;
         }).join("")}</ul>`;
         const expanded = season === selected;
         return `<div class="season-accordion-group${expanded ? " is-open" : ""}"><div class="season-accordion-row${all ? " is-complete" : ""}" data-season-pill="${esc(season)}" role="button" tabindex="0" aria-expanded="${expanded}" aria-label="Toggle season ${season}"><span class="season-accordion-trigger${expanded ? " is-open" : ""}"><span>Season ${esc(season)}${year ? ` <small>(${esc(year)})</small>` : ""}</span><span class="season-accordion-chevron" aria-hidden="true">⌄</span></span><span class="season-accordion-count">${done}/${list.length}</span>${canToggle ? `<button type="button" class="season-check${all ? " is-complete" : ""}" data-season-toggle="${esc(ids)}" data-season-done="${all}" role="checkbox" aria-checked="${all}" aria-label="${all ? `Mark season ${season} unwatched` : `Mark season ${season} watched`}">✓</button>` : ""}<span class="season-row-progress"><i class="${all ? "is-complete" : ""}" style="width:${pct}%"></i></span></div><div class="season-panel" data-season-panel="${esc(season)}"${expanded ? "" : " hidden"}>${expanded ? rowsHtml : `<template data-lazy-season>${rowsHtml}</template>`}</div></div>`;
@@ -230,10 +248,11 @@
       const body = section.kind === "carousel" || section.kind === "people"
         ? `<div class="detail-carousel">${items.map((entry, entryIndex) => {
             const href = safeUrl(entry.url);
-            const image = safeImage(localImageAt(item, `cachedDetails.sections.${sectionIndex}.items.${entryIndex}.image`) || localImageAt(item, `imageUrl:${entry.image || entry.url || ""}`) || entry.image);
+            const image = detailImageSource(localImageAt(item, `cachedDetails.sections.${sectionIndex}.items.${entryIndex}.image`) || localImageAt(item, `imageUrl:${entry.image || entry.url || ""}`) || entry.image);
             const isCast = section.kind === "people" || /^(cast|characters|staff|guest cast|guest crew)/i.test(section.title || "");
             const placeholder = isCast ? `<svg class="person-placeholder" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/></svg>` : "";
-            const inner = isCast ? `<span class="detail-carousel-art rt-cast-art">${image ? `<img src="${esc(image)}" alt="" loading="lazy" decoding="async" onerror="this.hidden=true">` : placeholder}</span><span class="rt-cast-copy"><strong>${esc(entry.title || "Untitled")}</strong>${entry.meta ? `<small>${esc(detailValue(entry.meta))}</small>` : ""}</span>` : `<span class="detail-carousel-art">${image ? `<img src="${esc(image)}" alt="" loading="lazy" decoding="async" onerror="this.hidden=true">` : placeholder}</span><strong>${esc(entry.title || "Untitled")}</strong>${entry.meta ? `<small>${esc(detailValue(entry.meta))}</small>` : ""}`;
+            const art = image ? detailImageMarkup(item, image, entry.title || "", "detail-art-image") : placeholder;
+            const inner = isCast ? `<span class="detail-carousel-art rt-cast-art">${art}</span><span class="rt-cast-copy"><strong>${esc(entry.title || "Untitled")}</strong>${entry.meta ? `<small>${esc(detailValue(entry.meta))}</small>` : ""}</span>` : `<span class="detail-carousel-art">${art}</span><strong>${esc(entry.title || "Untitled")}</strong>${entry.meta ? `<small>${esc(detailValue(entry.meta))}</small>` : ""}`;
             const cardClass = isCast ? "detail-carousel-card rt-cast-card" : "detail-carousel-card";
             const ref = entry.ref || (isCast ? { type: /^characters/i.test(section.title || "") ? "character" : "person", id: `preview:${encodeURIComponent(entry.title || "unknown")}`, title: entry.title, extra: { previewOnly: true, source: detailData?.source || "ScreenMark", image: entry.image || "", role: entry.meta || "", url: entry.url || "" } } : null);
             return ref ? refButton(ref, cardClass, inner) : href ? `<a class="${cardClass}" href="${esc(href)}" target="_blank" rel="noopener noreferrer">${inner}</a>` : `<div class="${cardClass}">${inner}</div>`;
@@ -242,12 +261,12 @@
         : section.kind === "episodes" ? episodeGuide(section, items, watchedIds, canToggleEpisodes, item, sectionIndex, imageButton)
         : section.kind === "gallery"
         ? `<div class="detail-gallery">${items.map((entry, entryIndex) => {
-            const image = safeImage(localImageAt(item, `cachedDetails.sections.${sectionIndex}.items.${entryIndex}.image`) || localImageAt(item, `imageUrl:${entry.image || entry.url || ""}`) || entry.image || entry.url);
+            const image = detailImageSource(localImageAt(item, `cachedDetails.sections.${sectionIndex}.items.${entryIndex}.image`) || localImageAt(item, `imageUrl:${entry.image || entry.url || ""}`) || entry.image || entry.url);
             return image ? imageButton(image, entry.title || "Screenshot", `<img src="${esc(image)}" alt="${esc(entry.title || "Source image")}" loading="lazy" decoding="async" onerror="this.hidden=true"><span>${esc(entry.title || "")}</span>`, "detail-gallery-image") : "";
           }).join("")}</div>`
         : `<div class="detail-source-list">${items.map((entry, entryIndex) => {
             const href = safeUrl(entry.url);
-            const image = safeImage(localImageAt(item, `cachedDetails.sections.${sectionIndex}.items.${entryIndex}.image`) || localImageAt(item, `imageUrl:${entry.image || ""}`) || entry.image);
+            const image = detailImageSource(localImageAt(item, `cachedDetails.sections.${sectionIndex}.items.${entryIndex}.image`) || localImageAt(item, `imageUrl:${entry.image || ""}`) || entry.image);
             const title = esc(entry.title || "Untitled");
             const episodeId = String(entry.id ?? entry.title ?? "");
             const watched = watchedIds.has(episodeId);
@@ -271,8 +290,8 @@
 
       const source = window.SplitAppMetadata.providers.find(row => row.key === (item.metadataSource || item.source));
       const loaded = detailData || {};
-      const image = safeImage(item.customCover || availableLocalImage(item.localThumbnailData) || availableLocalImage(item.localPortraitData) || localImageAt(item, "image") || localImageAt(item, `imageUrl:${item.image || loaded.portraitImage || loaded.image || ""}`) || localImageAt(item, "cachedDetails.portraitImage") || localImageAt(item, "cachedDetails.image") || loaded.portraitImage || loaded.image || item.image);
-      const landscape = safeImage(localImageAt(item, "cachedDetails.landscapeImage") || localImageAt(item, "cachedDetails.backgroundImage") || localImageAt(item, `imageUrl:${item.backdrop || loaded.landscapeImage || loaded.backgroundImage || ""}`) || loaded.landscapeImage || loaded.backgroundImage);
+      const image = detailImageSource(item.customCover || availableLocalImage(item.localThumbnailData) || availableLocalImage(item.localPortraitData) || localImageAt(item, "image") || localImageAt(item, `imageUrl:${item.image || loaded.portraitImage || loaded.image || ""}`) || localImageAt(item, "cachedDetails.portraitImage") || localImageAt(item, "cachedDetails.image") || loaded.portraitImage || loaded.image || item.image);
+      const landscape = detailImageSource(localImageAt(item, "cachedDetails.landscapeImage") || localImageAt(item, "cachedDetails.backgroundImage") || localImageAt(item, `imageUrl:${item.backdrop || loaded.landscapeImage || loaded.backgroundImage || ""}`) || loaded.landscapeImage || loaded.backgroundImage);
       const hasSummary = Boolean(loaded.description || item.description || item.summary);
       const summary = loaded.description || item.description || item.summary || "No description is available for this entry yet.";
       const sourceUrl = safeUrl(loaded.url || item.url || item.providerUrl);
@@ -294,7 +313,7 @@
       const sections = [...(loaded.sections || []), ...(hasSavedCast ? [] : context.detailCastSections || [])].filter(section => section && section.items?.length);
       const canProgress = !detailPreview;
       const popupImageButton = (src, label, content, className = "") => src
-        ? `<button type="button" class="detail-image-trigger ${className}" data-detail-image-src="${esc(src)}" data-detail-image-label="${esc(label)}" aria-label="View ${esc(label)}">${content}</button>`
+        ? `<button type="button" class="detail-image-trigger ${className}" data-detail-image-src="${esc(src)}" data-detail-image-label="${esc(label)}" aria-label="View ${esc(label)}">${content.replace(/<img\b[^>]*>/i, detailImageMarkup(item, src, label, "detail-art-image"))}</button>`
         : "";
       const hasLocalPoster = Boolean(item.thumbnailPath && !item.localThumbnailData && !item.localPortraitData && !item.customCover);
       const posterFallback = `<div class="detail-image-placeholder" hidden>${esc(category(item.category)?.icon || "✦")}</div>`;
@@ -310,7 +329,7 @@
         : "";
       const seriesProgress = item.category === "series" ? Math.max(Number(item.progress) || 0, (item.watchedEpisodeIds || []).length) : 0;
       const statuses = item.category === "series"
-        ? (seriesProgress > 0 ? [roles.active, roles.hold, roles.dropped, roles.done] : [roles.queued, roles.done])
+        ? (seriesProgress > 0 ? [roles.queued, roles.active, roles.hold, roles.dropped, roles.done] : [roles.queued, roles.done])
         : item.category === "movie" ? [roles.queued, roles.dropped, roles.done] : (category(item.category)?.statuses || []);
       {
         const row = category(item.category), shown = row?.statuses || [], base = row?.baseStatuses || shown;
@@ -348,7 +367,7 @@
         })() : "",
         tracking: canProgress ? `<section class="detail-section detail-tracking-section"><h3>Tracking status</h3><div class="ios-pills detail-status-pills">${statuses.map(status => `<button type="button" class="ios-pill${status === item.status ? " active" : ""}" data-detail-status-btn="${esc(status)}">${esc(status)}</button>`).join("")}</div>${item.status === roles.done ? `<div class="detail-rewatch-row"><span>${Number(item.rewatchCount) || 0} rewatches</span><button type="button" class="button secondary small" data-rewatch>Log a rewatch</button></div>` : ""}</section><dialog class="choice-dialog detail-delete-dialog" id="detail-delete-dialog"><form method="dialog"><div class="choice-dialog-grabber"></div><h2>Delete ${esc(item.title)}?</h2><p>This removes the title from your collection.</p><footer class="choice-dialog-actions"><button type="button" class="button secondary" data-detail-delete-cancel>Cancel</button><button type="button" class="button primary" data-detail-delete-confirm>Delete</button></footer></form></dialog>` : "",
         media: renderRows(slots.media.filter(({ section }) => section.kind !== "gallery" || (section.items || []).some(entry => safeImage(entry.image || entry.url)))) + detailPlaceholders.media,
-        trailer: useSynopsisLayout ? "" : loaded.trailer && safeUrl(loaded.trailer.url) ? `<section class="detail-section"><h3>Official trailer</h3><a class="detail-trailer" href="${esc(safeUrl(loaded.trailer.url))}" target="_blank" rel="noopener noreferrer">${safeImage(loaded.trailer.image) ? `<img src="${esc(safeImage(loaded.trailer.image))}" alt="" loading="lazy" decoding="async" onerror="this.hidden=true">` : ""}<span class="detail-trailer-play" aria-hidden="true">▶</span><strong>${esc(loaded.trailer.title || "Watch trailer")}</strong></a></section>` : (loaded.title || item.title) ? `<section class="detail-section"><h3>Trailer</h3><a class="detail-trailer-search" href="${esc(`https://www.youtube.com/results?search_query=${encodeURIComponent(`${loaded.title || item.title} ${loaded.year || item.year || ""} official trailer`.trim())}`)}" target="_blank" rel="noopener noreferrer"><span aria-hidden="true">▶</span><span>Find the trailer on YouTube</span><small>This source has no trailer link</small></a></section>` : "",
+        trailer: useSynopsisLayout ? "" : loaded.trailer && safeUrl(loaded.trailer.url) ? `<section class="detail-section"><h3>Official trailer</h3><a class="detail-trailer" href="${esc(safeUrl(loaded.trailer.url))}" target="_blank" rel="noopener noreferrer">${detailImageMarkup(item, loaded.trailer.image, "", "detail-art-image")}<span class="detail-trailer-play" aria-hidden="true">▶</span><strong>${esc(loaded.trailer.title || "Watch trailer")}</strong></a></section>` : (loaded.title || item.title) ? `<section class="detail-section"><h3>Trailer</h3><a class="detail-trailer-search" href="${esc(`https://www.youtube.com/results?search_query=${encodeURIComponent(`${loaded.title || item.title} ${loaded.year || item.year || ""} official trailer`.trim())}`)}" target="_blank" rel="noopener noreferrer"><span aria-hidden="true">▶</span><span>Find the trailer on YouTube</span><small>This source has no trailer link</small></a></section>` : "",
         ratings: renderRows(slots.ratings),
         episodes: renderRows(slots.episodes) + detailPlaceholders.episodes,
         stores: (item.whereToWatchUrl && safeUrl(item.whereToWatchUrl) ? `<section class="detail-section detail-stores"><h3>Where to watch</h3><a class="button secondary small" href="${esc(safeUrl(item.whereToWatchUrl))}" target="_blank" rel="noopener noreferrer">Open streaming link ↗</a></section>` : "") + ((loaded.stores || []).length ? `<section class="detail-section detail-stores"><h3>Where to buy</h3><div class="detail-store-list">${loaded.stores.map(row => safeUrl(row.url) ? `<a class="button secondary small" href="${esc(safeUrl(row.url))}" target="_blank" rel="noopener noreferrer">${esc(row.name)} ↗</a>` : "").join("")}</div></section>` : ""),
@@ -383,9 +402,9 @@
           const sourceIndex = episodeIndexById.get(String(episode.id));
           const episodeImageUrl = isSeriesArtwork(item, episode.image) ? "" : episode.image;
           const sectionImageUrl = isSeriesArtwork(item, localImageAt(item, `cachedDetails.sections.${episodeSectionIndex}.items.${sourceIndex}.image`)) ? "" : localImageAt(item, `cachedDetails.sections.${episodeSectionIndex}.items.${sourceIndex}.image`);
-          const image = safeImage(savedEpisodeImage(item, episode) || sectionImageUrl || episodeImageUrl);
+          const image = detailImageSource(savedEpisodeImage(item, episode) || sectionImageUrl || episodeImageUrl);
           const episodeTitle = episode.title || `Episode ${episode.number}`;
-          const media = image ? `<img src="${esc(image)}" alt="" loading="lazy" decoding="async" onerror="this.hidden=true">` : `<span class="tracking-episode-placeholder" aria-hidden="true">▶</span>`;
+          const media = image ? detailImageMarkup(item, image, `${episodeTitle} still`, "episode-art-image", episode) : `<span class="tracking-episode-placeholder" aria-hidden="true">▶</span>`;
           const open = refButton(episode.ref || { type: "episode", id: episode.id }, "tracking-episode-open", `<span class="tracking-episode-art">${media}</span><span class="tracking-episode-copy"><strong>S${String(episode.season).padStart(2, "0")} | E${String(episode.number).padStart(2, "0")}</strong><small>${esc(episodeTitle)}</small></span>`);
           const upcoming = Boolean(window.SplitAppLibrary.isUpcoming?.(episode)) && !watched;
           const tracking = upcoming ? `<span class="tracking-episode-countdown">${esc(episodeCountdown(episode))}</span>` : `<button type="button" class="tracking-episode-check${watched ? " is-watched" : ""}" data-episode-toggle data-item-id="${esc(item.id)}" data-episode-id="${esc(episode.id)}" data-episode-title="${esc(`S${episode.season}E${episode.number} ${episodeTitle}`)}" aria-pressed="${watched}" aria-label="${watched ? "Mark unwatched" : "Mark watched"} · ${epInfo.mark(episode)}">✓</button>`;

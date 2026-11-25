@@ -1,6 +1,26 @@
-# ScreenMark 0.2.0
+# ScreenMark 0.2.7
 
 ScreenMark is a local-first tracker for **movies and TV series**. It runs as a browser single-page app and as a Capacitor Android app, with an iOS-style interface that adapts from phones to tablets and desktops, and keeps its library in an app-specific storage namespace.
+
+## Android screenshots
+
+Captured from the original Android app (`com.cuemark.screenmark`). Device status and gesture bars are cropped from the images.
+
+| Home / Shows | Movies |
+|---|---|
+| ![ScreenMark Shows watchlist](example/home.png) | ![ScreenMark Movies watchlist](example/movies.png) |
+
+| Discover | Profile |
+|---|---|
+| ![ScreenMark Discover](example/discover.png) | ![ScreenMark Profile](example/profile.png) |
+
+| Timeline | Statistics (Profile → Stats) |
+|---|---|
+| ![ScreenMark Timeline](example/timeline.png) | ![ScreenMark Statistics](example/statistics.png) |
+
+| Quick setup |
+|---|
+| ![ScreenMark Quick setup](example/quick-setup.png) |
 
 ## What it does
 
@@ -54,9 +74,10 @@ The app lists them under **Settings → Metadata Sources**. TMDB, TheTVDB and OM
 - [Documentation index](docs/README.md) — guides and technical references.
 - [App walkthrough](docs/app-walkthrough.md) — navigation, pages and settings.
 - [Metadata sources](docs/metadata.md) — providers, API keys and fetching behavior.
-- [Storage](docs/storage.md) — library persistence, image cache and backups.
+- [Storage](docs/storage.md) — IndexedDB, local artwork, bounded native cache and backups.
+- [Rust data core](rust-data-core/README.md) — native cache design, limits and build commands.
 - [Data schema](docs/db-schema.md) and [file layout](docs/file-schema.md).
-- [Release notes](CHANGELOG.md) — current 0.2.0 changes and earlier release notes.
+- [Release notes](CHANGELOG.md) — current 0.2.7 review build notes and earlier release notes.
 - The sibling Kotlin Android test app and its device load-test results are documented in `../ScreenMark-kot/KOTLIN-PORT-REPORT.md`.
 - [Frontend module map](frontend/README.md).
 
@@ -83,4 +104,6 @@ Run `npm test` for the Node test suite. It exercises the local static-file/CORS/
 
 ## Release build
 
-`python3 compile_apk.py` builds a signed release APK into `dist/screenmark-<version>-release.apk` (signed when `android/keystore.properties` exists). Use `--version 0.1.3` to set the version or `--debug` for a debug APK next to the script. Without `--version` it keeps the version in `android/app/build.gradle`.
+`python3 compile_apk.py` builds a signed release APK into `dist/screenmark-<version>-release.apk` (signed when `android/keystore.properties` exists). Use `--version 0.2.7` to set the version or `--debug` for a debug APK next to the script. Without `--version` it keeps the version in `android/app/build.gradle`.
+
+The current 0.2.7 review APK is available at `dist/screenmark-0.2.7-release.apk`.

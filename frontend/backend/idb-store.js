@@ -2,7 +2,7 @@
 // so a save touches only changed games instead of rewriting one huge JSON blob
 // into localStorage (5 MB cap, synchronous, blocks the UI thread).
 (root => {
-  const DB_NAME = "screenmark_library", VERSION = 8;
+  const DB_NAME = "screenmark_library", VERSION = 10;
   let dbPromise = null;
   const known = new Map(); // id -> compact content signature; avoid retaining another copy of each full record
   let knownMeta = null; // JSON snapshot of the small library metadata row
@@ -164,7 +164,20 @@
           fill.onsuccess = () => { const cursor = fill.result; if (!cursor) return; imageRowsOf(cursor.value, String(cursor.value.id)).forEach(row => images.put(row)); cursor.continue(); };
         }
         // Device-local artwork cache: one small Blob per game/artwork kind, read in one fast batch.
-        if (!db.objectStoreNames.contains("thumbs")) db.createObjectStore("thumbs", { keyPath: "key" });
+        const thumbs = db.objectStoreNames.contains("thumbs") ? request.transaction.objectStore("thumbs") : db.createObjectStore("thumbs", { keyPath: "key" });
+        if (!thumbs.indexNames.contains("at")) {
+          thumbs.createIndex("at", "at");
+          const cursorRequest = thumbs.openCursor();
+          cursorRequest.onsuccess = () => { const cursor = cursorRequest.result; if (!cursor) return; const value = cursor.value; if (!Number(value.at)) { value.at = Date.now(); cursor.update(value); } cursor.continue(); };
+        }
+        if (!thumbs.indexNames.contains("sig")) thumbs.createIndex("sig", "sig", { unique: false });
+        // Detail artwork has a separate, byte-bounded cache so list-thumbnail
+        // churn cannot evict every poster, screenshot, and episode still.
+        if (!db.objectStoreNames.contains("detail-art")) {
+          const artwork = db.createObjectStore("detail-art", { keyPath: "key" });
+          artwork.createIndex("itemId", "itemId", { unique: false });
+          artwork.createIndex("at", "at", { unique: false });
+        }
         // Version 5 removes the unused PDF/share cache to reclaim old blobs.
         if (db.objectStoreNames.contains("share-cache")) db.deleteObjectStore("share-cache");
       };
@@ -257,10 +270,10 @@
     const removed = [...known.keys()].filter(id => !next.has(id));
     const nextMeta = metadataSnapshot(history, preferences);
     if (!writes.length && !removed.length && knownMeta === nextMeta) return;
-    const db = await open(), tx = db.transaction(["items", "meta", "images", "details"], "readwrite"), store = tx.objectStore("items");
+    const db = await open(), tx = db.transaction(["items", "meta", "images", "details", "detail-art"], "readwrite"), store = tx.objectStore("items");
     const pendingSigs = new Map();
     const written = await putRecords(store, writes, tx, pendingSigs);
-    removed.forEach(id => { store.delete(id); tx.objectStore("details").delete(id); writeImageRows(tx, null, id, pendingSigs); knownSlim.delete(id); });
+    removed.forEach(id => { store.delete(id); tx.objectStore("details").delete(id); writeImageRows(tx, null, id, pendingSigs); deleteDetailArtwork(tx, id); knownSlim.delete(id); });
     if (knownMeta !== nextMeta) tx.objectStore("meta").put({ key: "state", history, preferences });
     await done(tx);
     commitImageSigs(pendingSigs);
@@ -317,10 +330,10 @@
     }
     if (!writes.length && !removed.size && knownMeta === nextMeta) return;
     const db = await open();
-    const tx = db.transaction(["items", "meta", "images", "details"], "readwrite"), store = tx.objectStore("items");
+    const tx = db.transaction(["items", "meta", "images", "details", "detail-art"], "readwrite"), store = tx.objectStore("items");
     const pendingSigs = new Map();
     const written = await putRecords(store, writes, tx, pendingSigs);
-    removed.forEach(id => { store.delete(id); tx.objectStore("details").delete(id); writeImageRows(tx, null, id, pendingSigs); });
+    removed.forEach(id => { store.delete(id); tx.objectStore("details").delete(id); writeImageRows(tx, null, id, pendingSigs); deleteDetailArtwork(tx, id); });
     if (knownMeta !== nextMeta) tx.objectStore("meta").put({ key: "state", history, preferences });
     await done(tx);
     commitImageSigs(pendingSigs);
@@ -435,12 +448,32 @@
 
   // Thumbnail cache. entries: [[key, sig]] -> returns [[key, blob]] for entries whose stored signature still matches.
   async function getThumbs(entries) {
-    const db = await open();
-    const store = db.transaction("thumbs", "readonly").objectStore("thumbs");
+    const db = await open(), store = db.transaction("thumbs", "readonly").objectStore("thumbs");
     const rows = await Promise.all(entries.map(([key]) => result(store.get(key)).catch(() => null)));
     const hits = [];
     rows.forEach((row, index) => { if (typeof Blob !== "undefined" && row?.blob instanceof Blob && row.sig === entries[index][1]) hits.push([row.key, row.blob]); });
     return hits;
+  }
+  async function trimThumbs(maxEntries) {
+    const storedLimit = await getMetaValue("thumb-cache-limit");
+    const configured = maxEntries === undefined ? (storedLimit == null ? 12000 : Number(storedLimit)) : Number(maxEntries);
+    const max = Math.max(0, configured || 0);
+    if (!max) return 0;
+    const db = await open(), tx = db.transaction("thumbs", "readwrite"), store = tx.objectStore("thumbs");
+    let count = await result(store.count()), removed = 0;
+    if (count <= max) { await done(tx); return removed; }
+    await new Promise((resolve, reject) => {
+      const request = store.index("at").openCursor();
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => { const cursor = request.result; if (!cursor || count <= max) { resolve(); return; } cursor.delete(); count--; removed++; cursor.continue(); };
+    });
+    await done(tx);
+    return removed;
+  }
+  async function setThumbLimit(maxEntries) {
+    const value = Math.max(0, Math.floor(Number(maxEntries) || 0));
+    await setMetaValue("thumb-cache-limit", value);
+    return trimThumbs(value);
   }
   async function putThumbs(entries) {
     entries = entries.filter(entry => Array.isArray(entry) && entry.length >= 3 && entry[0] != null && typeof Blob !== "undefined" && entry[2] instanceof Blob);
@@ -448,8 +481,10 @@
     const db = await open();
     const tx = db.transaction("thumbs", "readwrite");
     const store = tx.objectStore("thumbs");
-    entries.forEach(([key, sig, blob]) => store.put({ key, sig, blob }));
+    const at = Date.now();
+    entries.forEach(([key, sig, blob]) => store.put({ key, sig, blob, at }));
     await done(tx);
+    await trimThumbs().catch(() => 0);
   }
   // Which artwork is already cached ([[key, sig]]), so background fill only touches what is missing.
   async function listThumbKeys() {
@@ -477,6 +512,60 @@
     tx.objectStore("thumbs").clear();
     await done(tx);
   }
+  async function getThumbsBySignature(signatures = []) {
+    const keys = [...new Set(signatures.filter(value => typeof value === "string" && value))];
+    if (!keys.length) return [];
+    const db = await open(), store = db.transaction("thumbs", "readonly").objectStore("thumbs");
+    const groups = await Promise.all(keys.map(signature => result(store.index("sig").getAll(signature))));
+    const hits = [];
+    groups.forEach((rows, index) => {
+      const row = rows.filter(value => typeof Blob !== "undefined" && value?.blob instanceof Blob).sort((a, b) => (Number(b.at) || 0) - (Number(a.at) || 0))[0];
+      if (!row) return;
+      hits.push([keys[index], row.blob]);
+    });
+    return hits;
+  }
+  async function getDetailArtwork(entries = []) {
+    if (!entries.length) return [];
+    const db = await open(), store = db.transaction("detail-art", "readonly").objectStore("detail-art");
+    const rows = await Promise.all(entries.map(([key]) => result(store.get(key)).catch(() => null)));
+    const hits = [];
+    rows.forEach((row, index) => {
+      if (typeof Blob !== "undefined" && row?.blob instanceof Blob && row.sig === entries[index][1]) hits.push([row.key, row.blob]);
+    });
+    return hits;
+  }
+  async function putDetailArtwork(entries = []) {
+    const valid = entries.filter(row => Array.isArray(row) && row.length >= 4 && row[0] && row[1] && row[2] instanceof Blob && row[2].size <= 8 * 1024 * 1024 && row[3] != null);
+    if (!valid.length) return 0;
+    const db = await open(), tx = db.transaction("detail-art", "readwrite"), store = tx.objectStore("detail-art"), at = Date.now();
+    valid.forEach(([key, sig, blob, itemId]) => store.put({ key: String(key), sig: String(sig), blob, itemId: String(itemId), size: blob.size, at }));
+    await done(tx);
+    await trimDetailArtwork().catch(() => 0);
+    return valid.length;
+  }
+  async function trimDetailArtwork(maxEntries = 4000, maxBytes = 192 * 1024 * 1024) {
+    const entries = Math.max(0, Math.floor(Number(maxEntries) || 0)), bytes = Math.max(0, Math.floor(Number(maxBytes) || 0));
+    const db = await open(), tx = db.transaction("detail-art", "readwrite"), store = tx.objectStore("detail-art"), finished = done(tx);
+    const rows = await result(store.getAll());
+    let used = rows.reduce((sum, row) => sum + (Number(row.size) || Number(row.blob?.size) || 0), 0), count = rows.length, removed = 0;
+    rows.sort((a, b) => (Number(a.at) || 0) - (Number(b.at) || 0));
+    for (const row of rows) {
+      if (count <= entries && used <= bytes) break;
+      store.delete(row.key); count--; used -= Number(row.size) || Number(row.blob?.size) || 0; removed++;
+    }
+    await finished;
+    return removed;
+  }
+  async function clearDetailArtwork() {
+    const db = await open(), tx = db.transaction("detail-art", "readwrite");
+    tx.objectStore("detail-art").clear();
+    await done(tx);
+  }
+  function deleteDetailArtwork(tx, itemId) {
+    const store = tx.objectStore("detail-art"), request = store.index("itemId").getAllKeys(String(itemId));
+    request.onsuccess = () => request.result.forEach(key => store.delete(key));
+  }
   async function getImages(entries) {
     const db = await open(), store = db.transaction("thumbs", "readonly").objectStore("thumbs");
     const rows = await Promise.all(entries.map(([key]) => result(store.get(key)).catch(() => null)));
@@ -502,7 +591,7 @@
     rows.forEach(row => { counts[row.kind] = (counts[row.kind] || 0) + 1; });
     return counts;
   }
-  const core = Object.freeze({ listImages, imageCounts, open, loadAll, findByProvider, save, saveSome, getDetails, getDetailsBatch, getMetaValue, setMetaValue, getRecord, readBatch, migrateDetailsBatch, compactDetails, getThumbs, getImages, putThumbs, listThumbKeys, clearThumbs, deleteThumbs });
+  const core = Object.freeze({ listImages, imageCounts, open, loadAll, findByProvider, save, saveSome, getDetails, getDetailsBatch, getMetaValue, setMetaValue, getRecord, readBatch, migrateDetailsBatch, compactDetails, getThumbs, getThumbsBySignature, getDetailArtwork, putDetailArtwork, trimDetailArtwork, clearDetailArtwork, getImages, putThumbs, listThumbKeys, clearThumbs, deleteThumbs, trimThumbs, setThumbLimit });
   root.SplitAppIDBCore = core;
   if (typeof window === "undefined") return; // inside the data worker: expose the core only
 
@@ -614,11 +703,18 @@
     save: data => call("save", data),
     saveSome: data => call("saveSome", data),
     getThumbs: entries => call("getThumbs", entries),
+    getThumbsBySignature: signatures => call("getThumbsBySignature", signatures),
+    getDetailArtwork: entries => call("getDetailArtwork", entries),
+    putDetailArtwork: entries => call("putDetailArtwork", entries),
+    trimDetailArtwork: (maxEntries, maxBytes) => call("trimDetailArtwork", maxEntries, maxBytes),
+    clearDetailArtwork: () => call("clearDetailArtwork"),
     getImages: entries => call("getImages", entries),
     putThumbs: entries => call("putThumbs", entries),
     listThumbKeys: () => call("listThumbKeys"),
     clearThumbs: () => call("clearThumbs"),
     deleteThumbs: keys => call("deleteThumbs", keys),
+    trimThumbs: max => call("trimThumbs", max),
+    setThumbLimit: max => call("setThumbLimit", max),
     listImages: (itemId, kind) => call("listImages", itemId, kind),
     imageCounts: itemId => call("imageCounts", itemId)
   });

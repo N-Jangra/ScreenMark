@@ -338,6 +338,9 @@ body[data-theme=light] .settings-detail-page .settings-search { background:var(-
 .storage-total-label,.storage-muted { color:var(--muted); font-size:.75rem; }
 .storage-total-copy strong { font-size:1.35rem; }
 .storage-card h2 { margin:0 0 10px; font-size:.9rem; }
+.storage-cache-limit { display:grid; gap:8px; }
+.storage-cache-limit span { color:var(--muted); font-size:.82rem; line-height:1.4; }
+.storage-cache-limit select { width:100%; max-width:280px; }
 .storage-breakdown { display:grid; }
 .storage-breakdown-row { display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:42px; border-bottom:1px solid var(--line); color:var(--muted); font-size:.8rem; }
 .storage-breakdown-row:last-child { border-bottom:0; }
@@ -504,3 +507,9 @@ body { min-width:0; }
 
 
 .card-actions-menu summary::-webkit-details-marker { display:none; }
+
+/* Back navigation links should look and behave like buttons, not underlined text. */
+a.detail-back,
+a.detail-back:visited,
+a.detail-back:hover,
+a.detail-back:focus-visible { text-decoration: none !important; }

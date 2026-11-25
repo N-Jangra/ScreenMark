@@ -1,0 +1,33 @@
+plugins { id 'com.android.application' }
+
+def rustTarget = 'aarch64-linux-android'
+def ndkRoot = System.getenv('ANDROID_NDK_HOME') ?: '/home/njangra/Android/Sdk/ndk/27.2.12479018'
+def rustupHome = System.getenv('RUSTUP_HOME') ?: "${System.getProperty('user.home')}/.rustup"
+
+android {
+    namespace 'com.cuemark.screenmark.rusttest'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'com.cuemark.screenmark.rusttest'
+        minSdk 23
+        targetSdk 34
+        versionCode 1
+        versionName '0.1.0-rust-mvp'
+    }
+    sourceSets.main.jniLibs.srcDirs = ['src/main/jniLibs']
+    packaging { jniLibs { useLegacyPackaging = true } }
+}
+
+tasks.register('buildRustCore', Exec) {
+    workingDir file('../../rust-cache')
+    environment 'RUSTUP_HOME', rustupHome
+    environment 'CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER', "${ndkRoot}/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android23-clang"
+    commandLine 'cargo', 'build', '--release', '--target', rustTarget
+    doLast {
+        copy {
+            from "../../rust-cache/target/${rustTarget}/release/libscreenmark_rust_cache.so"
+            into 'src/main/jniLibs/arm64-v8a'
+        }
+    }
+}
+tasks.named('preBuild').configure { dependsOn 'buildRustCore' }

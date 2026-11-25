@@ -55,3 +55,16 @@ test("achievement baseline waits for successful startup restore and persists ear
   assert.match(app, /function persist\(scope\)\s*\{\s*detectAchievementAwards\(\);/);
   assert.match(app, /localStorage\.setItem\(achievementAwardsKey, JSON\.stringify\(\[\.\.\.new Set\(\[\.\.\.seen, \.\.\.current\]\)\]\)\)/);
 });
+
+test("achievement image sharing has an offline-cache SVG fallback and Android PNG transport", () => {
+  const page = read("frontend/pages/achievements.js");
+  assert.match(page, /cache: "force-cache"/);
+  assert.match(page, /data:image\/svg\+xml;charset=utf-8/);
+  assert.match(page, /canvas\.toBlob\(resolve, "image\/png"\)/);
+  const app = read("frontend/app.js");
+  assert.match(app, /async function shareAchievementBadge\(id\)/);
+  assert.match(app, /window\.Capacitor\?\.Plugins\?\.ShareIntent/);
+  assert.match(app, /nativeShare\.shareImage/);
+  assert.match(app, /async function blobAsDataUrl\(blob\)[\s\S]*?reader\.readAsDataURL\(blob\)/);
+  assert.match(app, /const src = await blobAsDataUrl\(image\.blob\); await nativeShare\.shareImage\(\{ src,/);
+});

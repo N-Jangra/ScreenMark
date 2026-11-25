@@ -48,7 +48,7 @@ function makeDetailController({ requestJson: overrideRequestJson, rtHtml, imdbPe
 
 test("each built-in metadata source dispatches its title detail endpoint and returns the shared schema", async () => {
   const { controller, calls } = makeDetailController();
-  const settings = { background: true, apiKeys: { tmdb: "tmdb-key", tvdb: "tvdb-key", omdb: "omdb-key" } };
+  const settings = { apiKeys: { tmdb: "tmdb-key", tvdb: "tvdb-key", omdb: "omdb-key" } };
   const cases = [
     [{ metadataSource: "tvmaze", category: "series", providerId: "101", title: "TVmaze Show" }, "TVmaze Show", call => call.api === "requestJson" && call.url.includes("api.tvmaze.com/shows/101")],
     [{ metadataSource: "anilist", category: "movie", providerId: "202", title: "AniList Film" }, "AniList Film", call => call.api === "requestJson" && call.url === "https://graphql.anilist.co" && JSON.parse(call.options.body).variables.id === 202],
@@ -65,6 +65,19 @@ test("each built-in metadata source dispatches its title detail endpoint and ret
     assert.equal(result.source, item.metadataSource, item.metadataSource);
     assert.ok(calls.some(endpoint), `expected ${item.metadataSource} detail endpoint call`);
   }
+});
+
+test("background movie sync keeps non-OMDb/Rotten Tomatoes source requests lightweight", async () => {
+  const { controller, calls } = makeDetailController();
+  const settings = { background: true, apiKeys: { tmdb: "tmdb-key", tvdb: "tvdb-key" } };
+  await controller.load({ metadataSource: "tmdb", category: "movie", providerId: "303", title: "TMDB Film" }, settings);
+  await controller.load({ metadataSource: "tvdb", category: "movie", providerId: "404", title: "TVDB Film" }, settings);
+  await controller.load({ metadataSource: "imdb", category: "movie", providerId: "tt0000404", title: "IMDb Film" }, settings);
+  const tmdb = calls.find(call => call.api === "tmdbGet" && call.url.startsWith("/movie/303?"));
+  assert.match(tmdb.url, /append_to_response=external_ids,release_dates/);
+  assert.doesNotMatch(tmdb.url, /credits|images|recommendations|videos|keywords/);
+  assert.ok(calls.some(call => call.api === "tvdbGet" && call.url === "/movies/404/extended?short=true"));
+  assert.equal(calls.filter(call => call.api === "tmdbGet").length, 1, "IMDb background sync does not fetch a second catalogue for cast and artwork");
 });
 
 test("Rotten Tomatoes cast rows preserve IMDb person identity, portrait and source", async () => {

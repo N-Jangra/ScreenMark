@@ -805,6 +805,7 @@ body[data-theme="light"] .profile-identity h2 { color: #fff; }
 .profile-filter-sheet-body section { display: grid; gap: 9px; }
 .profile-filter-sheet-body section > h3 { margin: 0; color: var(--d-t1); font: 700 15px var(--d-font); }
 .profile-filter-chips { display: flex; flex-wrap: wrap; gap: 8px; padding: 1px 0 2px; }
+.profile-filter-sheet-body select[data-profile-facet] { width: 100%; min-height: 46px; padding: 0 40px 0 14px; border: 1px solid var(--d-line2); border-radius: 13px; background: var(--d-elev); color: var(--d-t1); font: inherit; }
 .profile-filter-chips button { flex: 0 0 auto; min-height: 40px; padding: 0 14px; border: 1px solid var(--d-line2); border-radius: 99px; background: var(--d-elev); color: var(--d-t2); font-size: 12px; }
 .profile-filter-chips button.active { border-color: var(--d-gold); background: var(--d-gold); color: var(--d-gold-fg); }
 .profile-filter-genres { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 7px; }
@@ -1086,6 +1087,11 @@ body[data-page="statistics"] .stats-overview > .analytics-page-heading > strong 
 body[data-page="statistics"]:has(.stats-overview), body[data-page="statistics"]:has(.stats-overview) .app-shell { background: #000; }
 body[data-page="statistics"] .stats-overview { --d-surface: #101010; --d-elev: #1a1a1a; --d-line: #2e2e2e; --d-line2: #2e2e2e; --d-t1: #f7f7f7; --d-t2: #aaa; --d-t3: #8a8a8a; --d-shadow: none; }
 body[data-page="statistics"] .stats-overview .stats-media-tabs { border: 0; border-bottom: 1px solid #454545; border-radius: 0; background: #101010; height: 54px; margin: 0 -22px; }
+body[data-page="statistics"] .stats-time-summary { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; padding: 10px 0; }
+body[data-page="statistics"] .stats-time-summary .stats-reference-card { padding: 14px; }
+body[data-page="statistics"] .stats-time-summary .stats-reference-number h2 { margin-bottom: 14px; font-size: 14px; }
+body[data-page="statistics"] .stats-time-summary .stats-reference-number > strong { font-size: clamp(23px,6vw,36px); }
+body[data-page="statistics"] .stats-time-summary .stats-reference-number > p { font-size: 9px; }
 body[data-page="statistics"] .stats-overview .stats-media-tabs button { color: #aaa; font-size: 15px; letter-spacing: .06em; }
 body[data-page="statistics"] .stats-overview .stats-media-tabs button.active { color: var(--accent-text,var(--accent)); }
 body[data-page="statistics"] .stats-overview .stats-media-tabs button.active::after { height: 4px; background: var(--accent); }
@@ -1187,6 +1193,7 @@ body[data-page="statistics"] .stats-subpage-intro p { margin-top: 2px; }
 body:not([data-page="add"]) .bottom-bar { position: fixed; bottom: 0; }
 body:not([data-page="add"]) .app-shell { padding-bottom: calc(76px + env(safe-area-inset-bottom)); min-height: 0; }
 body:not([data-page="add"]) #page-content { padding-bottom: 0; min-height: 0; }
+body[data-page="profile-cover"] #page-content { padding-bottom: calc(132px + env(safe-area-inset-bottom)); }
 body:not([data-page="add"]) .stats-page,
 body:not([data-page="add"]) .timeline-page,
 body:not([data-page="add"]) .settings-page,
@@ -1214,6 +1221,18 @@ body[data-page="settings"] .settings-page .setting-reset-card { padding-bottom: 
 body[data-page="settings"] .settings-page > :is(section, div):last-child { padding-bottom: 8px; }
 body[data-page="settings"] .settings-page.logcat-page div.logcat-empty:last-child { padding: 40px 18px; }
 body[data-page="settings"] .metadata-sync-intro { margin: -8px 2px 0; color: var(--muted); font-size: .82rem; line-height: 1.45; }
+.segmented-tabs { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface-2); }
+.segmented-tabs :is(a,button) { display: grid; min-height: 40px; place-items: center; border: 0; border-radius: 10px; background: transparent; color: var(--muted); font: inherit; font-size: .84rem; font-weight: 700; line-height: 1.2; text-decoration: none; cursor: pointer; }
+.segmented-tabs :is(a.active,button[aria-pressed="true"]) { background: var(--surface); color: var(--text); box-shadow: 0 1px 4px color-mix(in srgb,var(--text) 12%,transparent); }
+body[data-page="settings"] .metadata-sync-actions { display: grid; gap: 8px; padding: 14px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); }
+body[data-page="settings"] .metadata-sync-actions h2 { margin: 0; font-size: 1rem; }
+body[data-page="settings"] .metadata-sync-actions > p { margin: -4px 0 2px; color: var(--muted); font-size: .8rem; }
+body[data-page="settings"] .metadata-sync-action-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+body[data-page="settings"] .metadata-sync-action-grid button { display: grid; gap: 5px; align-content: start; min-height: 78px; padding: 11px; text-align: left; }
+body[data-page="settings"] .metadata-sync-action-grid strong { color: var(--text); font-size: .8rem; }
+body[data-page="settings"] .metadata-sync-action-grid small { color: var(--muted); font-size: .7rem; line-height: 1.35; }
+body[data-page="sync"] .sync-category-tabs { margin: 0 0 2px; }
+@media(max-width:420px) { body[data-page="settings"] .metadata-sync-action-grid { grid-template-columns: 1fr; } }
 
 /* App Info follows the selected accent and the inline icon style used in Settings. */
 body[data-page="settings"] .ai-page {
@@ -1713,6 +1732,10 @@ body .profile-avatar img { display: block; width: 100%; height: 100%; object-fit
 .profile-cover-page .profile-cover-option input { position: absolute; opacity: 0; pointer-events: none; }
 .profile-cover-page .profile-cover-option:has(input:checked) { background: var(--d-gold); border-color: var(--d-gold); color: var(--d-gold-fg); }
 .profile-cover-page .profile-cover-option:has(input:focus-visible) { outline: 2px solid var(--d-gold); outline-offset: 2px; }
+.profile-cover-page .profile-cover-setting { gap: 8px; }
+.profile-cover-page .profile-cover-option { flex: 1 1 calc(50% - 8px); min-width: 0; min-height: 44px; justify-content: flex-start; padding: 8px 12px; border-radius: 14px; line-height: 1.25; }
+.profile-cover-page .profile-cover-block { max-width: 760px; margin-inline: auto; }
+.profile-cover-page .profile-cover-preview, .profile-cover-page .profile-avatar-editor { box-shadow: 0 12px 28px #0003; }
 
 /* Avatar: background-image circle can't distort */
 body .profile-avatar { position: relative; border-radius: 50%; }
@@ -1848,6 +1871,7 @@ body .demo-cinema-page .detail-section.demo-related-section:not(.demo-cast-secti
 .profile-fav-heart { position: absolute; top: 6px; right: 6px; z-index: 3; display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; background: #000a; color: #fff; }
 .profile-fav-heart svg { width: 17px; height: 17px; }
 .profile-fav-heart:active { background: var(--d-gold); color: var(--d-gold-fg); }
+.profile-fav-heart.is-active { background: var(--d-gold); color: var(--d-gold-fg); }
 .profile-collection-grid.is-picking { margin-top: 10px; }
 
 /* Discover: third view, wide cards with the artwork behind the title */
@@ -1895,6 +1919,13 @@ body[data-discover-view="cards"][data-page="discover"] .discover-catalog-card.ha
 body[data-progress-anim="false"] .profile-collection-grid .demo-poster-progress i { transition: none; }
 body[data-progress-style="snappy"] .profile-collection-grid .demo-poster-progress i { transition-duration: .35s; transition-timing-function: ease-out; }
 body[data-progress-style="spring"] .profile-collection-grid .demo-poster-progress i { transition-duration: 1s; transition-timing-function: cubic-bezier(.34, 1.56, .64, 1); }
+/* Large movie/show collections should keep native scrolling steady while posters load. */
+html:has(body:is([data-page="series"],[data-page="movies"])) { scroll-behavior: auto !important; }
+body:is([data-page="series"],[data-page="movies"]) #page-content,
+body:is([data-page="series"],[data-page="movies"]) .profile-collection-grid { -webkit-overflow-scrolling: touch; scroll-behavior: auto !important; }
+body:is([data-page="series"],[data-page="movies"]) #page-content.page-route-enter { animation: none !important; }
+body:is([data-page="series"],[data-page="movies"],[data-page="series-favorites"],[data-page="movie-favorites"]) .profile-collection-grid .demo-poster-progress i { transition: none !important; }
+body:is([data-page="series"],[data-page="movies"]) .profile-collection-grid .profile-poster:not(.is-loaded)::before { animation: none !important; }
 body[data-shimmer="false"] .profile-collection-grid .profile-poster:not(.is-loaded)::before { animation: none; }
 html[data-lowend="false"] body[data-placeholder-anim="pulse"] .profile-collection-grid .profile-poster:not(.is-loaded)::before { background: var(--d-elev); animation: sp-pulse 1.35s ease-in-out infinite; }
 html[data-lowend="true"] .profile-collection-grid .profile-poster:not(.is-loaded)::before { animation: none; }
@@ -1912,6 +1943,7 @@ body[data-sheet-anim="scale"] .profile-options-dialog[open] { animation: sp-pop 
 .profile-cover-library h4 { margin: 14px 2px 8px; color: var(--d-t2); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; }
 .profile-cover-library h4 small { opacity: .7; }
 .profile-crop-dialog { box-sizing:border-box; width:min(560px,calc(100vw - 28px)); max-width:none; max-height:calc(100dvh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); padding:20px; overflow:auto; border:1px solid var(--d-line2); border-radius:24px; background:var(--d-bg); color:var(--d-t1); }
+@media(max-height:760px) { .profile-crop-dialog[open] { bottom:max(80px,env(safe-area-inset-bottom,0px)); max-height:calc(100dvh - 96px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px)); } }
 .profile-crop-dialog::backdrop { background:rgba(0,0,0,.72); backdrop-filter:blur(5px); }
 .profile-crop-dialog .choice-dialog-header { display:flex; align-items:center; justify-content:space-between; gap:12px; }
 .profile-crop-dialog .choice-dialog-header h2 { margin:2px 0 0; font-size:20px; }
