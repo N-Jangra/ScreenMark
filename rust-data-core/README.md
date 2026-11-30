@@ -6,6 +6,8 @@ For backup export and restore, Rust removes device-bound thumbnail paths and sta
 
 The detail cache enforces a 16 MiB hard ceiling, 4 MiB per record, and 256 records. Android configures a smaller budget from Library memory: Automatic is capped at 8 MiB, Low is 3 MiB, Minimum is 1 MiB, and Off is zero. A missing library, unsupported ABI, cache miss, stale revision, oversized transfer batch, or native call error falls back to IndexedDB or the JavaScript transfer sanitizer.
 
+On Android, the JavaScript adapter transfers cache batches through the binary Capacitor plugin in 16-record frames, with at most four frames in flight. This limits bridge scheduling pressure while retaining the existing record format. IndexedDB remains authoritative; the native cache is disposable. The latest production-record Settings benchmark found Rust faster than JavaScript + IndexedDB, but Rust batch medians were still 151–169 ms and did not meet the 100 ms target. See the [full ScreenMark performance report](../docs/phase1-decision.md) for the test setup, read-strategy comparison, tails, artwork and screen-flow results. Those results are measurements from one Android device, not guarantees.
+
 Build and test from this app directory:
 
 ```sh

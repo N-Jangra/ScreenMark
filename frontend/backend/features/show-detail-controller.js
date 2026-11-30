@@ -104,17 +104,17 @@
     return request;
   };
   const jikanEpisodes = async (animeId, settings) => {
-    const rows = [];
-    for (let page = 1; ; page++) {
+    const cap = 1200, maxPages = 12, rows = [];
+    for (let page = 1; page <= maxPages && rows.length < cap; page++) {
       let response;
       try { response = await jikanGet(`https://api.jikan.moe/v4/anime/${animeId}/episodes?page=${page}`, settings); }
       catch (_) { break; }
       const pageRows = Array.isArray(response?.data) ? response.data : [];
       if (!pageRows.length) break;
-      rows.push(...pageRows);
+      rows.push(...pageRows.slice(0, cap - rows.length));
       if (!response?.pagination?.has_next_page) break;
     }
-    return rows;
+    return rows.slice(0, cap);
   };
   const animeEpisodeGuide = async (media, title, settings) => {
     const malId = Number(media?.idMal);
