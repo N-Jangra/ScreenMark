@@ -2,6 +2,34 @@
 
 All notable changes are recorded here. The project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [0.2.2] — 2026-12-01
+
+### Added
+
+- Device benchmark page with Configure, Results and Cache mode tabs: choose operation groups, pages and cache paths, run them on the device, and compare JavaScript + IndexedDB, Rust cache and Rust + JavaScript timings with a suggested mode.
+- Direct binary WebMessage route for bulk Rust detail-cache reads and writes, with batch put/get/remove and size-bounded reads in the native core, a Capacitor JSON fallback, and an optional gzip comparison.
+- Device settings group with the Detail cache mode picker and a link to the benchmark; each picker option has its own icon and description.
+- Multi-select on the Series and Movies lists: hold a poster to start, then change status, toggle favorite, delete (to Recently deleted) or finish from a bottom bar; selected posters are blurred with a large centred tick.
+- Metadata Sync actions are a single clean list with icons, and the Shows / Movies tabs match the Statuses and Sync pages.
+- New tests for scoped saves, benchmark writes, metadata-sync categories and the Statistics time summary; a production benchmark script for the Rust cache.
+
+### Changed
+
+- Achievement targets were lowered across 25 badge families (for example Binge master 3000 → 750 episodes, Endgame 500 → 150 titles, Cinema buff 400 → 100 movies) so they are reachable for typical libraries.
+- Genre and year achievements now read the same fields as Statistics and Profile, so Genre loyalist, Genre passport, Genre cartographer, Time machine and similar badges count correctly.
+- Pull to refresh is now an icon-only indicator with no text or progress line.
+- Statistics, Achievements, Metadata Sync, Sync and Statuses top bars and tab bars are full-width and sticky.
+- App Info and Metadata Sync cards have consistent spacing and padding.
+- Settings index no longer shows a separate Device benchmark card; Device opens the Detail cache mode and benchmark options.
+- Statistics no longer shows the Shows / Movies tabs twice, and Series time and Movie time have a single divider.
+- Removed the Timeline page, its route, menu links and code from the app.
+- Toasts sit above the floating Filters pill or filter bar so they no longer overlap.
+
+### Fixed
+
+- Returning to Discover from a title restores the previous search results instead of showing an empty list.
+- The Change poster picker lists every locally saved picture for the title, not only a fixed set of slots.
+
 ## [0.2.1] — 2026-11-21
 
 ### Fixed

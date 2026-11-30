@@ -37,7 +37,7 @@ The portable snapshot has `items`, `history` and `preferences`. `items` contains
 | `createdAt`, `updatedAt` | Epoch milliseconds. |
 | `lastProgressAt` | Epoch milliseconds for the latest episode progress on a series; used for automatic idle status transitions. Older records derive this from episode history or their existing update timestamp. |
 
-History records are `{ itemId, title, action, status, at }`, with episode changes also carrying `type: "episode"`; the timeline joins them to saved titles for posters. Preferences also hold `customSources`, `showSidebar`, `showScrollbars`, and motion controls including `animationSpeed`, `pageTransition`, `sheetAnimation`, `pressEffect`, `progressAnimation`, `skeletonShimmer` and `reduceMotion`. A motion profile version normalizes older animation choices to the current lightweight options.
+History records are `{ itemId, title, action, status, at }`, with episode changes also carrying `type: "episode"`; Statistics → Activity joins them to saved titles for posters. Preferences also hold `customSources`, `showSidebar`, `showScrollbars`, and motion controls including `animationSpeed`, `pageTransition`, `sheetAnimation`, `pressEffect`, `progressAnimation`, `skeletonShimmer` and `reduceMotion`. A motion profile version normalizes older animation choices to the current lightweight options.
 
 ## Ratings, cast and backups (0.1.5)
 

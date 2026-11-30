@@ -7,6 +7,7 @@ These guides describe the current ScreenMark source tree. Recent fixes and docum
 - [Data schema](db-schema.md) — stored library, history, and preferences.
 - [Storage](storage.md) — browser mirror and Android encrypted storage.
 - [Rust data core](../rust-data-core/README.md) — bounded native cache, ABI fallback and build/test commands.
+- [Performance and benchmark report](phase1-decision.md) — Phase 0–6 measurement evidence, cache and bridge decisions, latest production-record results, and acceptance status.
 - [File layout](file-schema.md) — this app's source tree.
 - [Requirements](requirements.md) — development and Android build requirements.
 - [Test suite](../tests/README.md) — automated server, metadata-provider, IndexedDB and detail-placeholder renderer coverage (`npm test`).
