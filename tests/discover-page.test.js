@@ -25,6 +25,12 @@ test("returning from Discover details preserves the query and cached result list
   assert.match(appSource, /next !== "discover" && !\(next === "details" && detailReturnPage === "discover"\)/);
   assert.match(appSource, /discoverCache && discoverCache\.source === discoverSource && discoverCache\.query === discoverQuery && discoverCache\.category === currentDiscoverCategory\(\)\) paintDiscoverResults/);
 });
+
+test("Discover category swipe requires a deliberate horizontal gesture and preserves rail scrolling", () => {
+  assert.match(appSource, /const swipeThreshold = swipe\.discover \? 150 : 56/);
+  assert.match(appSource, /const directionRatio = swipe\.discover \? 2\.8 : 1\.35/);
+  assert.match(appSource, /if \(\(swipe\.stats \|\| swipe\.discover\) && rowCanScroll\(swipe, dx\)\) return/);
+});
 const window = {};
 vm.runInNewContext(source, vm.createContext({ window, String, Array, Number, Object }));
 

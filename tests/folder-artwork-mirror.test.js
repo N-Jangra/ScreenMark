@@ -78,12 +78,13 @@ test("folder sync repairs image-only title folders by reusing stable artwork nam
 });
 
 test("newly cached artwork is mirrored per title without pruning other selected-folder titles", () => {
-  assert.match(source, /if \(cached && typeof activeFolderUri !== "undefined" && activeFolderUri\) await syncFolderArtwork\(item\)/g);
-  assert.match(source, /async function syncFolderTree\(payload, uri, \{ preserveUnlisted = false, localOnlyArtwork = false, onProgress \} = \{\}\)/);
-  assert.match(source, /syncFolderTree\(\{ items: \[item\], history: \[\], preferences: \{\} \}, uri, \{ preserveUnlisted: true \}\)/);
+  assert.match(source, /if \(cached && typeof activeFolderUri !== "undefined" && activeFolderUri\) syncFolderArtwork\(item\)\.catch\(/g);
+  assert.match(source, /async function syncFolderTree\(payload, uri, \{ preserveUnlisted = false, localOnlyArtwork = false, targetItemOnly = false, onProgress \} = \{\}\)/);
+  assert.match(source, /syncFolderTree\(\{ items: \[item\], history: \[\], preferences: \{\} \}, uri, \{ preserveUnlisted: true, targetItemOnly: true \}\)/);
   assert.match(source, /if \(plugin\.deleteFile && !preserveUnlisted\)/);
-  assert.match(source, /if \(!preserveUnlisted\) \{\s*const liveIds/);
-  assert.match(source, /if \(!preserveUnlisted && syncedIds\.size === pendingItems\.length\)/);
+  assert.match(source, /if \(!preserveUnlisted && !targetItemOnly\) \{\s*const liveIds/);
+  assert.match(source, /if \(!targetItemOnly && !preserveUnlisted && syncedIds\.size === pendingItems\.length\)/);
+  assert.match(source, /if \(!preserveUnlisted && !targetItemOnly\) \{[\s\S]*?const liveIds/);
   assert.match(source, /saved\?\.localImageFingerprint === imageHash/);
   assert.match(source, /savedImages\.length === candidates\.length && savedImages\.every/);
   assert.match(source, /hasCompleteArtworkRefs\(cachedImages\.files, candidates\) && await cacheFilesExist\(cachedImages\.files\)/);
@@ -131,6 +132,7 @@ test("full library restore schedules a local-only selected-folder artwork repair
   const app = fs.readFileSync("frontend/app.js", "utf8");
   assert.match(app, /function scheduleStartupFolderArtworkRepair\(\)/);
   assert.match(app, /const status = await window\.SplitAppBackend\?\.inspectFolder\?\.\(\)[\s\S]{0,200}await window\.SplitAppBackend\.repairFolderArtwork\(items\)/);
-  assert.match(app, /if \(full\) \{[^\n]+resumeArtworkCaching\(\); scheduleStartupFolderArtworkRepair\(\); \}/);
-  assert.match(app, /if \(full !== false\) \{[^\n]+resumeArtworkCaching\(\); scheduleStartupFolderArtworkRepair\(\); \}/);
+  assert.match(app, /if \(full\) \{[^\n]+metadataLibraryReady = true; restoreDownloads\(\); scheduleStartupFolderArtworkRepair\(\); \}/);
+  assert.match(app, /if \(full !== false\) \{[^\n]+metadataLibraryReady = true; restoreDownloads\(\); scheduleStartupFolderArtworkRepair\(\); \}/);
+  assert.doesNotMatch(app, /resumeArtworkCaching\(\)/, "folder repair has one controlled startup scheduler");
 });

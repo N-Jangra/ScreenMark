@@ -42,6 +42,61 @@ test("detail artwork restores by URL when its old positional thumbnail key chang
   assert.deepEqual(promoted.map(row => row[0]), [entry.stableKey]);
 });
 
+test("artwork candidate cache reuses stable item entries and invalidates on detail changes", () => {
+  const entrySource = `${backend.slice(collectAllStart, collectAllEnd)}\n${backend.slice(entryStart, entryEnd)}\nreturn artworkCacheEntries;`;
+  const artworkCacheEntries = new Function("app", "window", entrySource)({ key: "screenmark" }, {});
+  const item = { id: "cached-art", updatedAt: 1, cachedDetails: { fetchedAt: 10, sections: [{ kind: "gallery", items: [{ image: "https://images.example/one.webp" }] }] } };
+  const first = artworkCacheEntries(item);
+  assert.strictEqual(artworkCacheEntries(item), first, "repeated card rendering reuses the computed candidate list");
+  item.cachedDetails.sections[0].items.push({ image: "https://images.example/two.webp" });
+  item.cachedDetails.fetchedAt++;
+  const refreshed = artworkCacheEntries(item);
+  assert.notStrictEqual(refreshed, first);
+  assert.deepEqual(refreshed.map(row => row.signature), ["https://images.example/one.webp", "https://images.example/two.webp"]);
+});
+
+test("cache-only artwork lookup checks IndexedDB before touching the selected folder", async () => {
+  const url = "https://images.example/local-poster.webp", blob = new Blob(["poster"], { type: "image/webp" });
+  let folderUriCalls = 0, folderListCalls = 0;
+  const plugin = { listFiles: async () => { folderListCalls++; return { files: [] }; } };
+  const window = { Capacitor: { Plugins: { BackupFolder: plugin } }, SplitAppIDB: {
+    getDetailArtwork: async () => [],
+    getThumbs: async entries => entries.filter(([key, signature]) => key === "local-title:p" && signature === url).map(([key]) => [key, blob]),
+    getThumbsBySignature: async () => [],
+    putDetailArtwork: async () => {}
+  } };
+  const source = `${backend.slice(collectAllStart, collectAllEnd)}\n${backend.slice(collectStart, collectEnd)}\n${backend.slice(entryStart, entryEnd)}\n${backend.slice(helperStart, helperEnd)}\n${backend.slice(loadStart, loadEnd)}\nreturn { loadItemImages };`;
+  const { loadItemImages } = new Function("app", "imageStorage", "window", "console", "getFolderUri", "blobAsBase64", "detailedItem", source)(
+    { key: "screenmark" }, "all", window, console, async () => { folderUriCalls++; return "selected-folder"; }, async () => "UE9TVEVS", async item => item
+  );
+  const result = await loadItemImages({ id: "local-title", category: "series", image: url }, { source: url, cacheOnly: true });
+  assert.equal(result[`imageUrl:${url}`], "data:image/webp;base64,UE9TVEVS");
+  assert.equal(folderUriCalls, 0);
+  assert.equal(folderListCalls, 0);
+});
+
+test("batched local-art lookup reads only the requested sources for one title", async () => {
+  const poster = "https://images.example/poster.webp", first = "https://images.example/first.webp";
+  const second = "https://images.example/second.webp", unused = "https://images.example/unused.webp";
+  const requested = [], blob = new Blob(["cached"], { type: "image/webp" });
+  const window = { SplitAppIDB: {
+    getDetailArtwork: async entries => { requested.push(...entries.map(([, signature]) => signature)); return []; },
+    getThumbs: async entries => { requested.push(...entries.map(([, signature]) => signature)); return entries.filter(([, signature]) => signature === first || signature === second).map(([key]) => [key, blob]); },
+    getThumbsBySignature: async signatures => { requested.push(...signatures); return []; },
+    putDetailArtwork: async () => {}
+  } };
+  const source = `${backend.slice(collectStart, collectEnd)}\n${backend.slice(entryStart, entryEnd)}\n${backend.slice(helperStart, helperEnd)}\n${backend.slice(loadStart, loadEnd)}\nreturn { loadItemImages };`;
+  const { loadItemImages } = new Function("app", "window", "console", "getFolderUri", "blobAsBase64", source)(
+    { key: "screenmark" }, window, console, async () => null, async () => "Q0FDSEVE"
+  );
+  const item = { id: "batched-title", image: poster, cachedDetails: { sections: [{ kind: "gallery", items: [{ image: first }, { image: second }, { image: unused }] }] } };
+  const result = await loadItemImages(item, { sources: [first, second], cacheOnly: true });
+  assert.equal(result[`imageUrl:${first}`], "data:image/webp;base64,Q0FDSEVE");
+  assert.equal(result[`imageUrl:${second}`], "data:image/webp;base64,Q0FDSEVE");
+  assert.ok(requested.includes(first) && requested.includes(second));
+  assert.ok(!requested.includes(poster) && !requested.includes(unused), JSON.stringify(requested));
+});
+
 
 test("detail poster finds a cached TVmaze size variant by the same underlying artwork path", async () => {
   const requested = "https://static.tvmaze.com/uploads/images/original_untouched/0/1239.jpg";

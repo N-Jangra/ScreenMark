@@ -57,6 +57,17 @@ test("serves the root app shell and static files with correct MIME/cache headers
   assert.deepEqual(await json.json(), { ok: true });
 });
 
+test("serves the ScreenMark workspace frontend URL as an alias of the app root", async () => {
+  await start();
+  const response = await fetch(`${origin}/z/ScreenMark/frontend/index.html`);
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get("content-type"), /^text\/html/);
+  assert.match(await response.text(), /fixture/);
+  const script = await fetch(`${origin}/z/ScreenMark/frontend/nested/app.js`);
+  assert.equal(script.status, 200);
+  assert.match(await script.text(), /fixture = true/);
+});
+
 test("returns JSON 404 for missing files and directories", async () => {
   await start();
   for (const route of ["/missing.js", "/nested"]) {

@@ -42,6 +42,7 @@ test("profile editor title artwork resolves from local copies only on Android", 
   });
   const editorTile = calls.find(args => args[4] === "profile-title-image");
   assert.ok(editorTile);
+  assert.equal(editorTile[8], "profile-cover");
   assert.equal(editorTile[1], item.image, "remote URL is used only as the local artwork lookup signature");
   assert.ok(calls.every(args => args[7] === true), "all profile editor image requests prohibit online fallback");
   assert.match(html, /data-local-only="true"/);
@@ -96,9 +97,25 @@ test("profile changes flush both the encrypted metadata and portable folder snap
 });
 
 test("profile title avatars use the local-only artwork recovery path", () => {
-  assert.match(source, /SplitAppImageMarkup\(item, request,[\s\S]*?"profile-avatar-image", null, item, true\)/);
+  assert.match(source, /imageMarkup\(item, request,[\s\S]*?"profile-avatar-image", null, item, true, localFetchScope\)/);
   assert.match(source, /pickedSrc\(item, "avatar", prefs\) \|\| artOf\(item\) \|\| remoteArtOf\(item, false\)/);
-  assert.match(source, /const selected = source === "pinned" \? prefs\.profileAvatarPinnedImage : \["selected", "title"\]\.includes\(source\) \? readJson\(KINDS\.avatar\.store\)\.image/);
+  assert.match(source, /const selected = isPickedSource\(source\) \? prefs\.profileAvatarPinnedImage : \["selected", "title"\]\.includes\(source\) \? readJson\(KINDS\.avatar\.store\)\.image/);
+});
+
+test("profile selections keep the cached artwork URL identity instead of serializing its local data URL", () => {
+  assert.match(source, /return match\?\.value \|\| match\?\.src \|\| ""/);
+  assert.match(source, /const match = flatCandidates\(item, kind\)\.find\(row => row\.value === saved\.image\); return match\?\.value \|\| match\?\.src \|\| ""/);
+  assert.ok(source.includes("if (/^data:image\\//i.test(wanted)) return wanted;"));
+});
+
+test("profile data-image pins hydrate from preferences after mounting without base64 in profile markup", () => {
+  const app = fs.readFileSync(path.join(__dirname, "../frontend/app.js"), "utf8");
+  assert.match(app, /data-profile-pinned-image="\$\{profilePinnedImage\}" data-profile-image-token=/);
+  assert.match(app, /async function hydrateProfilePinnedImages\(root\)/);
+  assert.match(app, /content\.innerHTML = pageHtml;\s*if \(page === "profile"\) hydrateProfilePinnedImages\(content\)/);
+  assert.match(app, /node\.src = cached\.url/);
+  assert.match(source, /data-profile-custom-avatar="\$\{imageToken\(src\)\}"/);
+  assert.doesNotMatch(source, /background-image:url\('\$\{esc\(src\)\}'\)/);
 });
 
 test("movie and show collections filter by available year and source", () => {
@@ -116,4 +133,17 @@ test("movie and show collections filter by available year and source", () => {
   assert.doesNotMatch(html, /data-id="tmdb"/);
   assert.match(html, /data-id="rt"/);
   assert.doesNotMatch(html, /data-id="manual"/);
+});
+
+test("series, movie, and favorites grids tag artwork for the bounded local cache pipeline", () => {
+  const { pages } = makePages(), imageCalls = [], imageMarkup = (...args) => { imageCalls.push(args); return '<img data-deferred-image>'; };
+  const series = title("show", "https://img/show.jpg", { category: "series" });
+  const movie = title("film", "https://img/movie.jpg", { category: "movie", favorite: true });
+  const context = { esc, imageMarkup, roles: {}, config: { categories: [{ key: "series", statuses: [] }, { key: "movie", statuses: [] }] } };
+  pages.series({ ...context, items: [series] });
+  pages.movies({ ...context, items: [movie] });
+  pages["series-favorites"]({ ...context, items: [series] });
+  pages["movie-favorites"]({ ...context, items: [movie] });
+  assert.deepEqual(imageCalls.map(args => args[8]), ["series", "movies", "series-favorites", "movie-favorites"]);
+  assert.ok(imageCalls.every(args => args[6]?.id), "each deferred image retains its title cache owner");
 });

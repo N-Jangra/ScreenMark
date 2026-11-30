@@ -21,6 +21,23 @@ test("episode release dates keep date-only episodes upcoming for the whole local
   assert.equal(window.SplitAppLibrary.isUpcoming({ airdate: "not-a-date" }), false);
 });
 
+test("repeated details renders reuse the annotated episode ordering for unchanged section arrays", () => {
+  const window = {};
+  vm.runInNewContext(fs.readFileSync(path.join(root, "frontend/components/library.js"), "utf8"), vm.createContext({ window, Date, Map, Set, WeakMap, WeakSet, Object, Array, String, Number, Math, Intl }));
+  const episodes = [
+    { id: "late", season: 2, number: 1, airdate: "" },
+    { id: "aired", season: 1, number: 1, airdate: "2020-01-01" }
+  ];
+  const first = window.SplitAppLibrary.annotateEpisodes(episodes);
+  const second = window.SplitAppLibrary.annotateEpisodes(episodes);
+  assert.strictEqual(second, first, "an unchanged section reuses its sorted annotation result");
+  assert.deepEqual(first.map(row => row.id), ["aired", "late"]);
+  assert.equal(window.SplitAppLibrary.isUpcoming(episodes[0]), true, "the cached annotation preserves the TBD marker");
+  const replacement = [{ id: "no-date", season: 1, number: 1, airdate: "" }];
+  window.SplitAppLibrary.annotateEpisodes(replacement);
+  assert.equal(window.SplitAppLibrary.isUpcoming(replacement[0]), false, "a replacement guide receives fresh annotations");
+});
+
 test("Upcoming tab removes a watched future episode and stays empty when all are watched", () => {
   const window = {
     SplitAppLibrary: {
@@ -137,4 +154,14 @@ test("large collections are windowed: the page draws a placeholder grid and only
   assert.doesNotMatch(profile, /filtered\.slice\(0, visibleCount\)/, "the whole filtered list is windowed, not truncated");
   assert.match(profile, /const more = ""/);
   for (const piece of ["function mountVirtualGrids", "function updateVirtualGrid", "gridAutoRows", "paddingTop", "paddingBottom", "window.addEventListener(\"scroll\", scheduleVirtualUpdate", "mountVirtualGrids(content)"]) assert.ok(app.includes(piece), piece);
+});
+
+test("virtual collection scrolling keeps overlapping poster nodes and observes only newly entering tiles", () => {
+  const app = fs.readFileSync(path.join(root, "frontend/app.js"), "utf8");
+  const profile = fs.readFileSync(path.join(root, "frontend/pages/profile.js"), "utf8");
+  assert.match(app, /const available = new Map\(\[\.\.\.grid\.children\]\.map\(node => \[nodeKey\(node\), node\]\)\)/);
+  assert.match(app, /if \(current !== node\) grid\.insertBefore\(node, current \|\| null\)/);
+  assert.match(app, /created\.forEach\(node => observeDeferredImages\(node\)\)/);
+  assert.doesNotMatch(app, /disposeContentResources\(grid\);\s*grid\.innerHTML = html/);
+  assert.match(profile, /key: index => String\(rows\[index\]\?\.id \|\| index\)/);
 });

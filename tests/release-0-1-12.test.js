@@ -78,11 +78,11 @@ test("detail tags have no box and profile fact pills share one style", () => {
   assert.match(read("frontend/pages/details.js"), /class="detail-section detail-tags-section"><h3>Tags/);
 });
 
-test("the sync page offers Clear updated, Clear failed and Clear all", () => {
+test("the sync page offers Clear done, Clear failed and Clear all", () => {
   const window = loadPages(["frontend/pages/sync.js"]);
   const entries = [{ id: "a", title: "A", status: "done" }, { id: "b", title: "B", status: "checked" }, { id: "c", title: "C", status: "failed", error: "x" }];
   const html = window.SplitAppPages.sync({ metadataSyncState: { entries }, metadataSyncCounts: { changed: 1, unchanged: 1, failed: 1, skipped: 0, remaining: 0 }, itemById: () => null, esc, setupDownloads: [] });
-  assert.match(html, /data-metadata-sync-action="clear-updated"[^>]*>Clear updated \(2\)/);
+  assert.match(html, /data-metadata-sync-action="clear-done"[^>]*>Clear done \(2\)/);
   assert.match(html, /data-metadata-sync-action="clear-failed"[^>]*>Clear failed \(1\)/);
   assert.match(html, /data-metadata-sync-action="clear"[^>]*>Clear all/);
   const clean = window.SplitAppPages.sync({ metadataSyncState: { entries: [entries[0]] }, metadataSyncCounts: { changed: 1, unchanged: 0, failed: 0, skipped: 0, remaining: 0 }, itemById: () => null, esc, setupDownloads: [] });
