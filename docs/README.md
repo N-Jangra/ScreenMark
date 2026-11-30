@@ -6,6 +6,7 @@ These guides describe the current ScreenMark source tree. Recent fixes and docum
 - [Metadata sources](metadata.md) — provider coverage, API keys and source behavior.
 - [Data schema](db-schema.md) — stored library, history, and preferences.
 - [Storage](storage.md) — browser mirror and Android encrypted storage.
+- [Packaging](packaging.md) — step-by-step APK build, including the Rust library.
 - [Rust data core](../rust-data-core/README.md) — bounded native cache, ABI fallback and build/test commands.
 - [Performance and benchmark report](phase1-decision.md) — Phase 0–6 measurement evidence, cache and bridge decisions, latest production-record results, and acceptance status.
 - [File layout](file-schema.md) — this app's source tree.
