@@ -20,13 +20,13 @@ test("sync page lists Quick setup downloads with synced / not synced counts and 
   const html = window.SplitAppPages.sync({ esc, itemById: () => null, setupDownloads: [
     { id: "1", title: "Done show", status: "done", source: "tvmaze", category: "series", providerId: "5" },
     { id: "2", title: "Broken show", status: "failed", error: "Offline", category: "series" },
-    { id: "3", title: "Busy movie", status: "running", category: "movie" }
+    { id: "3", title: "Busy movie", status: "running", category: "series" }
   ] });
   assert.match(html, /sync-hero/);
   assert.match(html, /<strong>1<\/strong><span>Synced<\/span>/);
   assert.match(html, /<strong>1<\/strong><span>Remaining<\/span>/);
   assert.match(html, /<strong>1<\/strong><span>Failed<\/span>/);
-  assert.match(html, /<b>67%<\/b>/, "the percentage counts done and failed titles as resolved attempts");
+  assert.match(html, /<b>67%<\/b>/, "the queued title remains visible in aggregate progress");
   assert.match(html, /data-setup-download-retry="2"/);
   assert.match(html, /data-setup-download-retry=""/);
   assert.ok(html.indexOf("Broken show") < html.indexOf("Done show"), "failed titles are listed before finished ones");
@@ -47,10 +47,10 @@ test("sync overlay and status page use the same weighted percentage with two act
   assert.ok(start >= 0 && end > start, "shared sync progress calculator exists");
   const progress = new Function("setupDownloads", `${app.slice(start, end)}; return setupDownloadProgress;`)(new Map());
   const downloads = [
-    { status: "done" },
-    { status: "failed" },
-    { status: "running", total: 4, completed: 2 },
-    { status: "running", total: 4, completed: 1 }
+    { status: "done", category: "series" },
+    { status: "failed", category: "series" },
+    { status: "running", category: "series", total: 4, completed: 2 },
+    { status: "running", category: "series", total: 4, completed: 1 }
   ];
   const summary = progress(downloads);
   assert.equal(summary.percent, 69);
@@ -68,10 +68,10 @@ test("persistent sync overlay shows season episode progress, opens Sync, and ret
   assert.match(css, /\.sync-overlay\s*\{\s*position:fixed/);
   assert.match(app, /function updateSyncOverlay\(\)/);
   assert.match(app, /const summary = setupDownloadProgress\(rows\)/);
-  assert.match(app, /setupDownloadProgress: setupDownloadProgress\(\[\.\.\.setupDownloads\.values\(\)\]\)/);
+  assert.match(app, /setupDownloadProgress: setupDownloadProgress\(downloadRows\)/);
   assert.match(app, /if \(page === "sync"\) \{ overlay\.hidden = true; return; \}/);
   assert.match(app, /createIcons\(\{ root: content, attrs: \{ "aria-hidden": "true" \} \}\);\s*updateSyncOverlay\(\)/);
-  assert.match(app, /const imageStage = running\?\.stage === "images"/);
+  assert.match(app, /const imageStage = \["images", "saving", "artwork"\]\.includes\(running\?\.stage\)/);
   assert.match(app, /\$\{running\.title \|\| "Title"\} · S\$\{running\.season \|\| "…"\} · \$\{epDone\}\/\$\{epTotal\} images/);
   assert.match(css, /\.sync-overlay-open \{[^}]*width:58px[^}]*border-radius:50%/);
   assert.match(app, /result\?\.skipped\) throw new Error\("Episode thumbnails could not be saved on this device\."\)/);
@@ -83,11 +83,13 @@ test("persistent sync overlay shows season episode progress, opens Sync, and ret
 
 test("Edit profile library picker is two steps and only opens for Picked below", () => {
   const window = loadPage("frontend/pages/profile.js");
-  const items = [{ id: "1", title: "Alpha", category: "series", image: "https://x/p.jpg", backdrop: "https://x/b.jpg", cachedDetails: { sections: [{ kind: "gallery", title: "Screenshots (2)", items: [{ title: "a", image: "https://x/s1.jpg" }, { title: "b", image: "https://x/s2.jpg" }] }] } }];
-  const prefs = { profileAvatarSource: "both", profileCoverSource: "pinned", profileCoverPinned: "1", profileCoverPinnedImage: "https://x/s2.jpg" };
+  const items = [{ id: "1", title: "Alpha", category: "series", image: "https://x/p.jpg", backdrop: "https://x/b.jpg", localPortraitData: "data:image/jpeg;base64,Aw==", localLandscapeData: "data:image/jpeg;base64,AA==", localImageData: { "cachedDetails.sections.0.items.0.image": "data:image/jpeg;base64,AQ==", "cachedDetails.sections.0.items.1.image": "data:image/jpeg;base64,Ag==" }, cachedDetails: { sections: [{ kind: "gallery", title: "Screenshots (2)", items: [{ title: "a", image: "https://x/s1.jpg" }, { title: "b", image: "https://x/s2.jpg" }] }] } }];
+  const prefs = { profileAvatarSource: "custom", profileCoverSource: "pinned", profileCoverPinned: "1", profileCoverPinnedImage: "https://x/s2.jpg" };
   const page = () => window.SplitAppPages["profile-cover"]({ items, prefs, esc });
   assert.doesNotMatch(page(), /data-cover-title/);
-  assert.match(page(), /Picked below/);
+  assert.match(page(), /Choose a source above/);
+  prefs.profileAvatarSource = "pinned-series";
+  assert.match(page(), /data-cover-title="avatar" data-id="1"/);
   window.SplitAppPages.setCoverTab("cover");
   assert.match(page(), /data-cover-title="cover" data-id="1"/);
   window.SplitAppPages.browseCover("cover", "1");
@@ -100,7 +102,7 @@ test("Edit profile library picker is two steps and only opens for Picked below",
 test("profile picture pickers skip titles without usable pictures and discard stale pinned art", () => {
   const window = loadPage("frontend/pages/profile.js"), items = [
     { id: "empty", title: "No pictures", category: "series", thumbnailPath: "legacy-folder-path" },
-    { id: "gallery", title: "Gallery only", category: "series", cachedDetails: { sections: [{ kind: "gallery", title: "Screenshots", items: [{ image: "https://x/shot.jpg" }] }] } }
+    { id: "gallery", title: "Gallery only", category: "series", localImageData: { "cachedDetails.sections.0.items.0.image": "data:image/jpeg;base64,AA==" }, cachedDetails: { sections: [{ kind: "gallery", title: "Screenshots", items: [{ image: "https://x/shot.jpg" }] }] } }
   ];
   const esc = value => String(value ?? "").replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
   window.SplitAppPages.setCoverTab("cover");
@@ -170,23 +172,16 @@ test("Quick Setup keeps Later available on later steps and invalidates pending s
   assert.match(app, /function finishSetup\(save = true\)\s*\{\s*\/\/ Invalidate provider responses[\s\S]*?clearTimeout\(setupSearchTimer\); setupSearchTimer = 0; setupRequest\+\+; setupState\.loading = false;/);
 });
 
-test("Quick Setup badges titles already in the library and disables them so they cannot be picked", () => {
+test("Quick Setup search stays independent of local library matching", () => {
   const setup = loadPage("frontend/pages/setup.js").SplitAppSetup;
-  const items = [{ id: "saved", title: "The Crown", category: "series", metadataSource: "tvmaze", providerId: "42", year: "2016" }];
-  const rows = setup.withLibraryStatus([
-    { title: "Renamed source result", category: "series", source: "tvmaze", providerId: "42", year: "2016" },
-    { title: "The Crown", category: "series", source: "imdb", providerId: "tt123", year: "2016" },
-    { title: "The Crown", category: "series", source: "imdb", providerId: "tt456", year: "2010" },
-    { title: "The Crown", category: "movie", source: "imdb", providerId: "tt789", year: "2016" }
-  ], items);
-  assert.deepEqual(rows.map(row => row.inLibrary), [true, true, false, false]);
-  const html = setup.grid({ mode: "", step: 0, query: "", loading: false, error: "", rows: [rows[0]], selected: new Map(), picks: [new Map(), new Map(), new Map(), new Map()] }, esc);
-  assert.match(html, /class="setup-tile is-in-library" disabled aria-disabled="true"/);
-  assert.doesNotMatch(html, /data-setup-toggle/);
-  assert.match(html, /aria-label="Already in library">✓ In library/);
+  const html = setup.grid({ mode: "", step: 0, query: "", loading: false, error: "", rows: [{ title: "The Crown", category: "series", inLibrary: true }], selected: new Map(), picks: [new Map(), new Map(), new Map(), new Map()] }, esc);
+  assert.match(html, /class="setup-tile" data-setup-toggle="0" aria-pressed="false"/);
+  assert.doesNotMatch(html, /Already in library|disabled aria-disabled/);
   assert.doesNotMatch(html, /data-setup-locked/);
-  assert.match(read("frontend/app.js"), /SplitAppSetup\.withLibraryStatus\(\(rows \|\| \[\]\)\.slice\(0, 60\), items, step\.category\)/);
-  assert.match(read("frontend/styles/demo-pages.css"), /\.setup-library-indicator\s*\{/);
+  const app = read("frontend/app.js");
+  assert.match(app, /const limitSetupResults = rows => \(rows \|\| \[\]\)\.slice\(0, 60\)/);
+  assert.match(app, /if \(setupState\.mode\) \{[\s\S]*?Favorites picker: list what is already in the local library/);
+  assert.doesNotMatch(app, /SplitAppSetup\.withLibraryStatus/);
 });
 
 test("Quick Setup paints early source results while slower sources are still loading", async () => {
@@ -210,7 +205,7 @@ test("Quick Setup paints early source results while slower sources are still loa
   assert.deepEqual(Array.from(merged, row => row.source), ["tvmaze", "imdb"]);
   const app = read("frontend/app.js");
   assert.match(app, /SplitAppSetup\.searchIncrementally\(query, step\.category, settings, sourceOrder/);
-  assert.match(app, /setupState\.rows = withLibraryStatus\(partial\);\s*setGrid\(\)/);
+  assert.match(app, /setupState\.rows = partial;\s*setGrid\(\)/);
   assert.match(read("frontend/pages/setup.js"), /await Promise\.all\(sourceOrder\.map\(async source =>/);
 });
 
@@ -282,10 +277,9 @@ test("restore syncs imported titles: linked ones download, names-only ones are m
 test("sync page shows only the download card (no empty-history box) and offers clear finished", () => {
   const window = loadPage("frontend/pages/sync.js", { SplitAppSources: { list: () => [] } });
   const html = window.SplitAppPages.sync({ esc, itemById: () => null, setupDownloads: [{ id: "1", title: "A", status: "done" }, { id: "2", title: "B", status: "queued" }] });
-  assert.doesNotMatch(html, /No refresh history yet/);
-  assert.match(html, /Sync status/);
-  assert.match(html, /data-setup-download-clear/);
-  assert.match(html, /href="#series-watchlist"/);
+  assert.match(html, /No shows sync history yet/);
+  assert.match(html, /Refresh status/);
+  assert.match(html, /data-metadata-sync-action="start"/);
 });
 
 test("sync downloads persist across restarts and resume unfinished titles", () => {
@@ -293,7 +287,7 @@ test("sync downloads persist across restarts and resume unfinished titles", () =
   assert.match(app, /DOWNLOADS_KEY = `\$\{storageKey\}_sync_downloads`/);
   assert.match(app, /function restoreDownloads\(\)/);
   assert.equal((app.match(/restoreDownloads\(\);/g) || []).length, 2);
-  assert.match(app, /page === "sync" \? 400 : 1500/);
+  assert.match(app, /page === "sync" \? 1200 : 1500/);
 });
 
 test("log and history rows are cached and flushed instead of re-parsed on every call or render", () => {
@@ -331,7 +325,7 @@ test("Tracking settings: default status only offers statuses a new title can kee
 
 test("Series / Movies / Favorites are not rebuilt by background syncs and downloads, and poster progress bars do not wait 4 s", () => {
   const app = read("frontend/app.js");
-  assert.match(app, /\(page === "sync" \|\| page === "settings"\)\) metadataSyncRenderTimer = setTimeout/);
+  assert.match(app, /\(page === "sync" \|\| \(page === "settings" && settingsGroup === "metadata-sync"\)\)\) metadataSyncRenderTimer = setTimeout/);
   assert.match(app, /else if \(page === "sync"\) scheduleHydrateRender\(\)/);
   assert.doesNotMatch(app, /"series-favorites", "movie-favorites", "profile", "sync"\]\.includes\(page\)\) scheduleHydrateRender/);
   const track = app.slice(app.indexOf("function trackPosterLoading"), app.indexOf("function discoverCatalogCard"));
@@ -357,7 +351,7 @@ test("grid posters request smaller TMDB / TVmaze renditions with a one-time full
   assert.equal(fn("https://image.tmdb.org/t/p/w185/abc.jpg"), "https://image.tmdb.org/t/p/w185/abc.jpg", "already small");
   assert.equal(fn("https://static.tvmaze.com/uploads/images/original_untouched/1/2.jpg"), "https://static.tvmaze.com/uploads/images/medium_portrait/1/2.jpg");
   assert.equal(fn("https://example.com/x.jpg"), "https://example.com/x.jpg");
-  assert.match(body, /className === "detail-image" \|\| !item \? source : smallArt\(source\)/);
+  assert.match(body, /\["detail-image", "detail-art-image", "episode-art-image"\]\.includes\(className\) \|\| !item \? source : smallArt\(source\)/);
   assert.match(body, /data-full-src/);
   assert.match(body, /this\.dataset\.fullSrc&&!this\.dataset\.fullTried/);
   assert.match(read("frontend/index.html"), /rel="preconnect" href="https:\/\/image\.tmdb\.org"/);
@@ -391,12 +385,14 @@ test("watchlist episode thumbnail hydration retries stale revoked object URLs", 
   assert.match(app, /const savedUrl = item\.localImageData\?\.\[path\];\s*if \(savedUrl && localImageUrlAvailable\(savedUrl\)\) return;\s*if \(savedUrl\) delete item\.localImageData\[path\];/);
 });
 
-test("an offline poster-cache miss hydrates the selected folder before using its remote URL", () => {
+test("poster cache misses do not block online rendering, while offline and local-only images remain local", () => {
   const app = read("frontend/app.js");
   const drain = app.slice(app.indexOf("async function drainDeferredImages"), app.indexOf("function activateDeferredImage"));
-  assert.match(drain, /else if \(\/\^https\?:\/i\.test\(record\.online\) && navigator\.onLine\) finishDeferredImage/);
+  assert.match(drain, /else if \(!localOnly && \/\^https\?:\/i\.test\(record\.online\) && navigator\.onLine\) \{\s*finishDeferredImage\(record\.image, record\.online\);/);
+  assert.match(drain, /if \(localBatchPages\.has\(record\.image\.dataset\.localFetchScope\)\) localBatchRecords\.push\(record\)/);
   assert.match(drain, /else slow\.push\(record\)/);
   assert.match(drain, /const folderBacked = slow\.filter\(record => !record\.episodeId && record\.key === thumbKeyOf\(record\.item\)\)/);
   assert.match(drain, /await hydrate\(clones\)/);
-  assert.match(drain, /finishDeferredImage\(record\.image, local \|\| record\.online\)/);
+  assert.match(drain, /finishDeferredImage\(record\.image, local \|\| \(navigator\.onLine && record\.image\.dataset\.localOnly !== "true" \? record\.online : ""\)\)/);
+  assert.ok(app.includes('if ((image.dataset.localOnly === "true" || !navigator.onLine) && /^https?:\\/\\//i.test(String(source || ""))) source = "";'));
 });

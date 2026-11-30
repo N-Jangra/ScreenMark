@@ -21,7 +21,7 @@ const streamOf = (text, size = 7) => new ReadableStream({ start(controller) { co
 const sample = { app: "ScreenMark", version: 2, exportedAt: "2026-01-01", index: [{ id: "1", source: "tvmaze" }], items: [
   { id: "1", title: "Brace } and \"quote\" [ ] inside", nested: { a: [1, { b: "}" }] }, backupRef: { id: "1", source: "tvmaze", providerId: "9" } },
   { id: "2", title: "Second \\ backslash", year: "2020" }
-], history: [{ id: "h1", at: 1 }], preferences: { theme: "dark", items: "not the list" } };
+], history: [{ id: "h1", at: 1 }], preferences: { theme: "dark", items: "not the list" }, profileImages: { avatar: "data:image/png;base64,AA==", cover: "data:image/jpeg;base64,Ag==" } };
 
 test("streams items out of a backup split into tiny chunks, with strings that contain braces and quotes", async () => {
   const result = await load().parse(streamOf(JSON.stringify(sample), 5));
@@ -30,6 +30,7 @@ test("streams items out of a backup split into tiny chunks, with strings that co
   assert.deepEqual(JSON.parse(JSON.stringify(result.items[0].nested)), sample.items[0].nested);
   assert.equal(result.items[1].title, sample.items[1].title);
   assert.equal(result.history.length, 1);
+  assert.deepEqual(JSON.parse(JSON.stringify(result.profileImages)), sample.profileImages);
   assert.equal(result.preferences.theme, "dark");
   assert.equal(result.version, 2);
 });
@@ -51,6 +52,7 @@ test("password transfer encrypts and imports in chunks, and rejects a wrong pass
   const parsed = await streamReader.parseFile(file, { password: "correct horse battery staple" });
   assert.equal(parsed.items.length, 2);
   assert.equal(parsed.preferences.theme, "dark");
+  assert.deepEqual(JSON.parse(JSON.stringify(parsed.profileImages)), sample.profileImages);
   await assert.rejects(streamReader.parseFile(file, { password: "incorrect password" }), /Wrong password or damaged/);
 });
 

@@ -1,0 +1,18 @@
+<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>ScreenMark JS cache comparison</title>
+<style>body{font:16px system-ui;margin:24px;background:#f5f6fa;color:#151821}button{display:block;width:100%;padding:16px;margin:10px 0;font-size:17px}pre{white-space:pre-wrap;background:white;padding:16px;border-radius:12px}</style>
+<h2>ScreenMark · JavaScript cache baseline</h2><p>Same offline synthetic workload and byte limits as the Rust MVP. Browser heap is reported when the WebView exposes it; process PSS is collected separately with adb.</p>
+<button id="normal">Run cache benchmark</button><button id="hot">Run hot-set benchmark</button><pre id="out">Ready</pre>
+<script>
+const out=document.querySelector('#out');
+function run(hot){
+ const imageBudget=24*1024*1024,detailBudget=8*1024*1024,imageCount=1200,imageBytes=48*1024,details=80,detailBytes=128*1024,rounds=8;
+ const images=new Map(),detailRows=new Map();let imageUsed=0,detailUsed=0,tick=0,hits=0;
+ const put=(map,key,bytes,budget,getUsed,setUsed)=>{const old=map.get(key);if(old){setUsed(getUsed()-old.bytes.byteLength);map.delete(key)}if(bytes.byteLength>budget)return;while(getUsed()+bytes.byteLength>budget&&map.size){const oldest=map.keys().next().value,row=map.get(oldest);map.delete(oldest);setUsed(getUsed()-row.bytes.byteLength)}map.set(key,{bytes:bytes.slice(),tick:++tick});setUsed(getUsed()+bytes.byteLength)};
+ const get=(map,key)=>{const row=map.get(key);if(!row)return null;row.tick=++tick;map.delete(key);map.set(key,row);return row.bytes};
+ const image=new Uint8Array(imageBytes),detail=new Uint8Array(detailBytes),start=performance.now();
+ for(let r=0;r<rounds;r++){for(let i=0;i<imageCount;i++){const k='poster-'+i;put(images,k,image,imageBudget,()=>imageUsed,v=>imageUsed=v);if(get(images,k))hits++}for(let i=0;i<details;i++){const k='detail-'+i;put(detailRows,k,detail,detailBudget,()=>detailUsed,v=>detailUsed=v);if(get(detailRows,k))hits++}if(hot&&r%2===0)for(let i=imageCount*3/4;i<imageCount;i++)if(get(images,'poster-'+i))hits++}
+ const elapsed=performance.now()-start,heap=performance.memory?.usedJSHeapSize??'unavailable';
+ out.textContent=`JavaScript cache run\nElapsed: ${elapsed.toFixed(2)} ms\nImage entries: ${images.size} / ${imageUsed} bytes\nDetail entries: ${detailRows.size} / ${detailUsed} bytes\nCombined cached payload: ${imageUsed+detailUsed} bytes\nJS heap used: ${heap}\nChecksum: ${hits}`;
+}
+document.querySelector('#normal').onclick=()=>run(false);document.querySelector('#hot').onclick=()=>run(true);
+</script>

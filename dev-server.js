@@ -4,6 +4,9 @@ const path = require("node:path");
 
 const ROOT = path.join(__dirname, "frontend");
 const START_PORT = Number(process.env.PORT) || 3000;
+const WORKSPACE_FRONTEND_PREFIX = "/z/ScreenMark/frontend/";
+const WORKSPACE_SAVEPOINT_PREFIX = "/z/SavePoint/frontend/";
+const SAVEPOINT_FRONTEND_ROOT = path.resolve(__dirname, "../SavePoint/frontend");
 
 const MIME_TYPES = {
   ".html": "text/html; charset=utf-8",
@@ -16,6 +19,8 @@ const MIME_TYPES = {
   ".jpg": "image/jpeg",
   ".jpeg": "image/jpeg",
   ".webp": "image/webp",
+  ".mp4": "video/mp4",
+  ".webm": "video/webm",
   ".ico": "image/x-icon",
   ".txt": "text/plain; charset=utf-8"
 };
@@ -35,7 +40,7 @@ function corsHeaders(origin, port = START_PORT) {
   if (allowedOrigin) Object.assign(headers, {
     "Access-Control-Allow-Origin": allowedOrigin,
     "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-    "Access-Control-Allow-Headers": "Accept, Content-Type, X-Source-Cookie, X-Source-User-Agent, Authorization",
+    "Access-Control-Allow-Headers": "Accept, Content-Type, X-Source-Cookie, X-Source-User-Agent, Authorization, Client-ID, X-Auth-Token, X-HP-Key, X-HP-Val",
     "Access-Control-Allow-Private-Network": "true"
   });
   return headers;
@@ -65,7 +70,7 @@ function safeJoin(base, target) {
   return relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative) ? null : resolved;
 }
 
-const ALLOWED_SOURCE_HOSTS = new Set(['api.tvmaze.com', 'static.tvmaze.com', 'graphql.anilist.co', 'api.tenrai.org', 'api.jikan.moe', 'kitsu.io', 'cdn.myanimelist.net', 'media.kitsu.io', 'media.kitsu.app', 's4.anilist.co', 'www.omdbapi.com', 'm.media-amazon.com', 'itunes.apple.com', 'is1-ssl.mzstatic.com', 'api.themoviedb.org', 'image.tmdb.org', 'img.youtube.com', 'api4.thetvdb.com', 'v3.sg.media-imdb.com', 'www.imdb.com', 'www.rottentomatoes.com']);
+const ALLOWED_SOURCE_HOSTS = new Set(['api.tvmaze.com', 'static.tvmaze.com', 'graphql.anilist.co', 'api.tenrai.org', 'api.jikan.moe', 'kitsu.io', 'cdn.myanimelist.net', 'media.kitsu.io', 'media.kitsu.app', 's4.anilist.co', 'www.omdbapi.com', 'm.media-amazon.com', 'itunes.apple.com', 'is1-ssl.mzstatic.com', 'api.themoviedb.org', 'image.tmdb.org', 'img.youtube.com', 'api4.thetvdb.com', 'v3.sg.media-imdb.com', 'www.imdb.com', 'www.rottentomatoes.com', 'store.steampowered.com', 'howlongtobeat.com', 'www.freetogame.com', 'api.rawg.io', 'api.igdb.com']);
 
 function createServer({ root = ROOT, startPort = START_PORT, fetchImpl = globalThis.fetch, logger = console } = {}) {
 const initialPort = Number(startPort) || 3000;
@@ -80,7 +85,9 @@ async function proxyRequest(targetUrl, req, res) {
   }
   const isAniListQuery = target.hostname === "graphql.anilist.co" && target.pathname === "/";
   const isTvdbLogin = target.hostname === "api4.thetvdb.com" && target.pathname === "/v4/login";
-  if (req.method !== "GET" && !(req.method === "POST" && (isAniListQuery || isTvdbLogin))) {
+  const isHowLongToBeatSearch = target.hostname === "howlongtobeat.com" && target.pathname === "/api/search/site";
+  const isIgdbQuery = target.hostname === "api.igdb.com" && target.pathname === "/v4/games";
+  if (req.method !== "GET" && !(req.method === "POST" && (isAniListQuery || isTvdbLogin || isHowLongToBeatSearch || isIgdbQuery))) {
     sendJson(res, 405, { error: "Unsupported metadata proxy method" }, origin, currentPort); return;
   }
   let body;
@@ -91,10 +98,10 @@ async function proxyRequest(targetUrl, req, res) {
   }
   const headers = { Accept: req.headers.accept || "application/json,text/plain,*/*", "User-Agent": "ScreenMark/1.0 metadata client" };
   if (req.headers["content-type"] && req.method === "POST") headers["content-type"] = req.headers["content-type"];
-  if (req.headers.authorization && ["api4.thetvdb.com", "api.themoviedb.org"].includes(target.hostname)) headers.authorization = req.headers.authorization;
+  for (const name of ["authorization", "client-id", "x-auth-token", "x-hp-key", "x-hp-val"]) if (req.headers[name]) headers[name] = req.headers[name];
   // Per-source user agent and cookies chosen in Settings → Metadata Sources (browsers cannot set these themselves).
   if (req.headers["x-source-user-agent"]) headers["User-Agent"] = String(req.headers["x-source-user-agent"]).slice(0, 400);
-  if (req.headers["x-source-cookie"] && ["www.imdb.com", "www.rottentomatoes.com"].includes(target.hostname)) headers.Cookie = String(req.headers["x-source-cookie"]).slice(0, 4000);
+  if (req.headers["x-source-cookie"] && ["www.imdb.com", "www.rottentomatoes.com", "howlongtobeat.com"].includes(target.hostname)) headers.Cookie = String(req.headers["x-source-cookie"]).slice(0, 4000);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(new Error("Metadata request timed out")), 25000);
   try {
@@ -139,8 +146,16 @@ const server = http.createServer(async (req, res) => {
 
   let pathname = url.pathname;
   if (pathname === "/") pathname = "/index.html";
+  let staticRoot = root;
+  // The workspace preview URL includes the repository path; expose the same
+  // frontend trees there when ScreenMark's own server is used from the workspace.
+  if (pathname.startsWith(WORKSPACE_FRONTEND_PREFIX)) pathname = `/${pathname.slice(WORKSPACE_FRONTEND_PREFIX.length)}`;
+  else if (pathname.startsWith(WORKSPACE_SAVEPOINT_PREFIX)) {
+    staticRoot = SAVEPOINT_FRONTEND_ROOT;
+    pathname = `/${pathname.slice(WORKSPACE_SAVEPOINT_PREFIX.length)}`;
+  }
 
-  const filePath = safeJoin(root, pathname);
+  const filePath = safeJoin(staticRoot, pathname);
   if (!filePath) {
     sendJson(res, 403, { error: "Forbidden" }, origin, currentPort);
     return;
@@ -205,5 +220,7 @@ server.on("error", (err) => {
 if (require.main === module) startServer(currentPort);
 return server;
 }
+
+if (require.main === module) createServer();
 
 module.exports = { createServer, allowedPreviewOrigin, safeJoin };

@@ -51,7 +51,7 @@
   function parseLoose(head, tail) {
     const out = {};
     const text = `${head}${tail}`;
-    for (const key of ["history", "preferences", "app", "version", "exportedAt"]) {
+    for (const key of ["history", "preferences", "profileImages", "app", "version", "exportedAt"]) {
       const at = text.search(new RegExp(`"${key}"\\s*:`));
       if (at < 0) continue;
       let i = text.indexOf(":", at) + 1;

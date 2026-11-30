@@ -13,7 +13,7 @@ const nativeStoreSource = fs.readFileSync(path.join(__dirname, "../android/app/s
 const gzipBlob = async text => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream("gzip"))).blob();
 const gunzipText = async bytes => new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
 
-function loadBackend({ compress = true, idb = {} } = {}) {
+function loadBackend({ compress = true, idb = {}, rust = null, localStorage = { getItem: () => null, setItem() {}, removeItem() {} } } = {}) {
   const chunks = [], calls = [];
   const plugin = {
     createDocument: async options => { calls.push(["createDocument", options]); return { uri: "content://doc" }; },
@@ -21,8 +21,8 @@ function loadBackend({ compress = true, idb = {} } = {}) {
     writeDocumentChunk: async ({ content, base64 }) => { chunks.push({ content, base64: Boolean(base64) }); },
     closeDocument: async () => { calls.push(["closeDocument"]); }
   };
-  const window = { APP_CONFIG: { key: "screenmark", name: "ScreenMark", categories: [{ key: "series", statuses: ["Watchlist"] }, { key: "movie", statuses: ["Watchlist"] }] }, Capacitor: { Plugins: { BackupFolder: plugin } }, addEventListener() {}, SplitAppIDB: idb };
-  const ctx = vm.createContext({ window, navigator: { onLine: false }, document: { addEventListener() {}, visibilityState: "visible" }, localStorage: { getItem: () => null, setItem() {}, removeItem() {} }, structuredClone, atob, btoa, TextEncoder, TextDecoder, Response, Blob, URL, Promise, Map, Set, Object, Array, String, Number, Math, Date, RegExp, Error, JSON, setTimeout, clearTimeout, console, Uint8Array, CompressionStream: compress ? CompressionStream : undefined, DecompressionStream, FileReader: class { readAsDataURL(blob) { blob.arrayBuffer().then(buffer => { this.result = `data:${blob.type};base64,${Buffer.from(buffer).toString("base64")}`; this.onload(); }); } } });
+  const window = { APP_CONFIG: { key: "screenmark", name: "ScreenMark", categories: [{ key: "series", statuses: ["Watchlist"] }, { key: "movie", statuses: ["Watchlist"] }] }, Capacitor: { Plugins: { BackupFolder: plugin } }, addEventListener() {}, SplitAppIDB: idb, SplitAppRustDataCore: rust };
+  const ctx = vm.createContext({ window, navigator: { onLine: false }, document: { addEventListener() {}, visibilityState: "visible" }, localStorage, structuredClone, atob, btoa, TextEncoder, TextDecoder, Response, Blob, URL, Promise, Map, Set, Object, Array, String, Number, Math, Date, RegExp, Error, JSON, setTimeout, clearTimeout, console, Uint8Array, CompressionStream: compress ? CompressionStream : undefined, DecompressionStream, FileReader: class { readAsDataURL(blob) { blob.arrayBuffer().then(buffer => { this.result = `data:${blob.type};base64,${Buffer.from(buffer).toString("base64")}`; this.onload(); }); } } });
   vm.runInContext(backendSource, ctx, { filename: "backend/app.js" });
   return { backend: window.SplitAppBackend, chunks, calls };
 }
@@ -76,6 +76,45 @@ test("native export streams a valid gzip file as base64 chunks and it restores t
   assert.deepEqual(calls.at(-1), ["closeDocument"]);
 });
 
+test("native export includes custom profile avatar and cover images", async () => {
+  const images = { screenmark_profile_avatar: "data:image/png;base64,AA==", screenmark_profile_cover: "data:image/jpeg;base64,Ag==" };
+  const { backend, chunks } = loadBackend({ localStorage: { getItem: key => images[key] || null, setItem() {}, removeItem() {} } });
+  await backend.exportLibrary({ items: [], history: [], preferences: {} }, {});
+  const bytes = Buffer.concat(chunks.map(chunk => Buffer.from(chunk.content, "base64")));
+  const parsed = JSON.parse(await gunzipText(bytes));
+  assert.deepEqual(JSON.parse(JSON.stringify(parsed.profileImages)), { avatar: images.screenmark_profile_avatar, cover: images.screenmark_profile_cover });
+});
+
+test("native Rust record sanitizer receives both series and movie backup entries", async () => {
+  const nativeBatches = [];
+  const plugin = {
+    sanitizeTransferRecord: async ({ json }) => {
+      const rows = JSON.parse(json);
+      nativeBatches.push(rows);
+      for (const row of rows) {
+        delete row.thumbnailPath;
+        delete row.localImageFiles;
+        if (/^blob:/i.test(row.image || "")) row.image = "";
+      }
+      return { available: true, processed: true, json: JSON.stringify(rows) };
+    }
+  };
+  const { backend, chunks } = loadBackend({ idb: { getThumbs: async () => [], getDetailArtwork: async () => [] }, rust: { sanitizeTransferRecords: async records => {
+    nativeBatches.push(records.map(row => ({ ...row })));
+    return records.map(row => { const clean = { ...row }; delete clean.thumbnailPath; delete clean.localImageFiles; if (/^blob:/i.test(clean.image || "")) clean.image = ""; return clean; });
+  } } });
+  const items = [
+    { id: "series-1", title: "Series fixture", category: "series", status: "Watchlist", image: "blob:series", thumbnailPath: "series/.thumbnail.webp", localImageFiles: [{ fileName: ".thumbnail.webp" }] },
+    { id: "movie-1", title: "Movie fixture", category: "movie", status: "Watchlist", image: "blob:movie", thumbnailPath: "movies/.thumbnail.webp", localImageFiles: [{ fileName: ".thumbnail.webp" }] }
+  ];
+  await backend.exportLibrary({ items, history: [], preferences: {} }, {});
+  const bytes = Buffer.concat(chunks.map(chunk => Buffer.from(chunk.content, "base64")));
+  const parsed = JSON.parse(await gunzipText(bytes));
+  assert.deepEqual(parsed.items.map(row => row.category), ["series", "movie"]);
+  assert.ok(parsed.items.every(row => !row.thumbnailPath && !row.localImageFiles && row.image === ""));
+  assert.deepEqual(nativeBatches.flat().map(row => row.category), ["series", "movie"]);
+});
+
 test("native export preserves a 1,000-title library and reports complete progress", async () => {
   const { backend, chunks, calls } = loadBackend();
   let state = 0x12345678;
@@ -121,19 +160,10 @@ test("native export includes artwork stored under the current per-image IndexedD
     cachedDetails: { sections: [{ kind: "episodes", title: "Episodes", items: [{ id: "ep-7", image: "https://example.test/still.jpg" }] }] }
   };
   const imageBytes = Buffer.from("idb-only-artwork");
-  const hash = value => {
-    const text = String(value || ""); let result = 0x811c9dc5;
-    for (let index = 0; index < text.length; index++) result = Math.imul(result ^ text.charCodeAt(index), 0x01000193);
-    return `${text.length}:${(result >>> 0).toString(16)}`;
-  };
-  const imageKeys = new Set([
-    `${item.id}:image:${hash(JSON.stringify(["image"]))}`,
-    `${item.id}:image:${hash(JSON.stringify(["cachedDetails", "sections", 0, "items", 0, "image"]))}`,
-    `${item.id}:image:${hash(JSON.stringify(["cachedDetails", "episodesById", "ep-7", "image"]))}`
-  ]);
+  const imageBlob = new Blob([imageBytes], { type: "image/jpeg" });
   const idb = {
-    getImages: async entries => entries.filter(([key]) => imageKeys.has(key)).map(([key]) => [key, new Blob([imageBytes], { type: "image/jpeg" })]),
-    getThumbs: async () => []
+    getDetailArtwork: async () => [],
+    getThumbs: async entries => entries.filter(([, signature]) => [item.image, item.cachedDetails.sections[0].items[0].image].includes(signature)).map(([key]) => [key, imageBlob])
   };
   const { backend, chunks } = loadBackend({ idb });
   await backend.exportLibrary({ items: [item], history: [], preferences: {} }, {});
@@ -147,7 +177,7 @@ test("native export includes artwork stored under the current per-image IndexedD
 test("mobile transfer export overlaps bounded IndexedDB artwork reads", async () => {
   let active = 0, maximum = 0;
   const idb = {
-    getImages: async () => {
+    getThumbs: async () => {
       active++; maximum = Math.max(maximum, active);
       await new Promise(resolve => setTimeout(resolve, 8));
       active--; return [];
@@ -167,6 +197,8 @@ test("transfer import keeps source URLs and restores artwork into ScreenMark's t
   assert.match(source, /artworkCacheEntries\?\.\(item\)/);
   assert.match(source, /putThumbs\?\.\(writes\)/);
   assert.match(source, /episodesById/);
+  assert.match(source, /writes\.push\(\[`\$\{config\.key\}:episode:/);
+  assert.doesNotMatch(source, /await window\.SplitAppIDB\.putThumbs\(\[\[/);
   assert.doesNotMatch(source, /putImages\?\.\(writes\)/);
 });
 

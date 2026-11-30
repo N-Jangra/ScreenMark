@@ -13,6 +13,13 @@
   const folderImageHashKey = `${storageKey}_folder_image_hashes_v2`;
   const folderArchiveHashKey = `${storageKey}_folder_archive_hashes_v2`;
   const itemIds = new Set();
+  async function mapLimited(rows, limit, callback) {
+    const output = new Array(rows.length); let next = 0;
+    await Promise.all(Array.from({ length: Math.min(rows.length, Math.max(1, Number(limit) || 1)) }, async () => {
+      while (true) { const index = next++; if (index >= rows.length) return; output[index] = await callback(rows[index], index); }
+    }));
+    return output;
+  }
   // In-memory titles can carry compact details (see idb-store.js). Anything written out (snapshots, folder files, backups)
   // must carry the full stored details, so those paths read them back from the database one title at a time.
   const isCompactItem = item => Boolean(item?.cachedDetails?.compact);
@@ -31,8 +38,9 @@
       if (!compactIndexes.length) return items;
       try {
         const details = await window.SplitAppIDB.getDetailsBatch(compactIndexes.map(index => items[index].id));
+        const fullByIndex = new Map(compactIndexes.map((index, position) => [index, details[position]]));
         return items.map((item, index) => {
-          const position = compactIndexes.indexOf(index), full = position >= 0 ? details[position] : null;
+          const full = fullByIndex.get(index);
           return full && !full.compact ? { ...item, cachedDetails: full } : item;
         });
       } catch (_) {}
@@ -42,6 +50,7 @@
   // Compact in-memory details switch on at this many titles. Off (Infinity) unless set: localStorage `<app>_slim_min`.
   const slimMinItems = () => { try { const value = Number(localStorage.getItem(`${storageKey}_slim_min`)); return value > 0 ? value : Infinity; } catch (_) { return Infinity; } };
   const itemSnapshots = new Map(); // id -> compact fingerprint (never retain a second copy of every metadata record)
+  const itemDetailsRefs = new Map(); // detect cachedDetails replacement before records cross into the IDB worker
   let activeFolderUri = "";
   let activeFolderSnapshots = 0;
   let folderWriteQueue = Promise.resolve();
@@ -127,7 +136,12 @@
     const rows = [];
     for (const child of children.filter(file => file.uri)) {
       const childFiles = (await plugin.listFiles({ uri: child.uri }))?.files || [];
-      if (childFiles.some(file => file.name === "index.json" && file.uri)) {
+      // A title folder can be left with only its artwork when an earlier sync
+      // was interrupted before writing index.json. Recognize it as a title so
+      // syncFolderTree can rebuild the index and relink those stable filenames.
+      const hasIndex = childFiles.some(file => file.name === "index.json" && file.uri);
+      const hasArtwork = childFiles.some(file => file.uri && isArtworkFileName(file.name));
+      if (hasIndex || hasArtwork) {
         rows.push({ folder: child, files: childFiles, categoryName: directory.name, sourceName: "", legacy: true });
         continue;
       }
@@ -226,7 +240,8 @@
       }
       if (!candidate.paths.some(existing => existing.length === path.length && existing.every((part, index) => part === path[index]))) candidate.paths.push(path);
     };
-    add(["image"], item.localPortraitData || item.localThumbnailData || item.image || item.cachedDetails?.portraitImage);
+    const customPoster = /^https?:\/\//i.test(String(item.customCover || "")) ? item.customCover : "";
+    add(["image"], customPoster || item.image || item.cachedDetails?.portraitImage || item.localPortraitData || item.localThumbnailData);
     add(["backdrop"], item.localLandscapeData || item.backdrop || item.cachedDetails?.landscapeImage || item.cachedDetails?.backgroundImage);
     const imageKey = /(image|thumbnail|backdrop|cover|poster|artwork)/i;
     const visit = (value, path = []) => {
@@ -296,6 +311,63 @@
     let hash = 0x811c9dc5;
     for (let index = 0; index < value.length; index++) hash = Math.imul(hash ^ value.charCodeAt(index), 0x01000193);
     return `${value.length}:${(hash >>> 0).toString(16)}`;
+  }
+
+  function artworkExtension(mimeType) {
+    const mime = String(mimeType || "").split(";")[0].trim().toLowerCase();
+    return ({ "image/webp": "webp", "image/jpeg": "jpg", "image/png": "png", "image/avif": "avif", "image/gif": "gif" })[mime] || "bin";
+  }
+  function artworkMimeType(fileName) {
+    const extension = String(fileName || "").split(".").pop().toLowerCase();
+    return ({ webp: "image/webp", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", avif: "image/avif", gif: "image/gif" })[extension] || "application/octet-stream";
+  }
+  function isArtworkFileName(name) { return /^\.(?:thumbnail|image-\d+)(?:\.[a-z0-9]+)?$/i.test(String(name || "")); }
+  function isThumbnailFileName(name) { return /^\.thumbnail(?:\.[a-z0-9]+)?$/i.test(String(name || "")); }
+
+  function relinkExistingArtwork(candidates, files) {
+    const localImageFiles = [];
+    for (const [candidateIndex, candidate] of candidates.entries()) {
+      const stem = candidate.paths.some(path => path.length === 1 && path[0] === "image") ? ".thumbnail" : `.image-${candidateIndex}`;
+      const savedFile = files.find(file => file.uri && file.name.startsWith(`${stem}.`) && isArtworkFileName(file.name));
+      if (savedFile) localImageFiles.push({ paths: candidate.paths, fileName: savedFile.name, mimeType: artworkMimeType(savedFile.name) });
+    }
+    return localImageFiles;
+  }
+
+  async function recoverArtworkOnlyFolder(item, plugin, folder, files) {
+    if (!item?.id || !plugin?.readBinaryFile || !folder?.uri) return null;
+    const index = files.find(file => file.name === "index.json" && file.uri);
+    if (index) return null;
+    const artworkFiles = files.filter(file => file.uri && isArtworkFileName(file.name));
+    if (!artworkFiles.length) return null;
+    const candidates = collectImageCandidates(item);
+    const refs = relinkExistingArtwork(candidates, artworkFiles);
+    if (!refs.length) return null;
+    const complete = refs.length === candidates.length;
+    if (complete) {
+      item.localImageFiles = refs;
+      const thumbnail = refs.find(ref => isThumbnailFileName(ref.fileName));
+      item.thumbnailPath = thumbnail ? `${itemFolderPath(item).join("/")}/${thumbnail.fileName}` : "";
+      item.thumbnailMime = thumbnail?.mimeType || "";
+      try {
+        await plugin.writeNestedFile({ uri: folder.uri, fileName: "index.json", content: JSON.stringify(folderIndexItem(item)) });
+      } catch (_) {}
+    }
+    return refs;
+  }
+
+  function hasCompleteArtworkRefs(refs, candidates) {
+    if (!Array.isArray(refs) || !Array.isArray(candidates) || refs.length !== candidates.length) return false;
+    const fileNames = new Set();
+    const pathKey = paths => JSON.stringify((Array.isArray(paths) ? paths : [])
+      .map(path => Array.isArray(path) ? path.map(String) : [])
+      .sort((left, right) => JSON.stringify(left).localeCompare(JSON.stringify(right))));
+    return refs.every((ref, index) => {
+      const fileName = String(ref?.fileName || "");
+      if (!fileName || fileNames.has(fileName) || pathKey(ref.paths) !== pathKey(candidates[index]?.paths)) return false;
+      fileNames.add(fileName);
+      return true;
+    });
   }
 
   function readFolderImageHashes(uri) {
@@ -498,39 +570,120 @@
     return done;
   }
 
-  async function loadItemImages(item) {
+  function artworkSignatureKey(source) {
+    try {
+      const url = new URL(String(source));
+      if (!/(^|\.)tvmaze\.com$/i.test(url.hostname)) return url.href;
+      url.pathname = url.pathname.replace(/(\/uploads\/images\/)[^/]+(\/)/i, "$1:variant:$2");
+      return url.href;
+    } catch (_) { return String(source); }
+  }
+
+  function artworkSignatureVariants(source) {
+    const value = String(source), variants = new Set([value]);
+    const match = value.match(/^(https?:\/\/(?:[^/]+\.)?tvmaze\.com\/uploads\/images\/)([^/]+)(\/.*)$/i);
+    if (match) for (const size of ["original_untouched", "medium_portrait", "medium_landscape"]) variants.add(`${match[1]}${size}${match[3]}`);
+    return [...variants];
+  }
+
+  async function loadItemImages(item, options = {}) {
+    // Details can be compacted in the live library while the full episode
+    // guide remains in IndexedDB. Recover it before resolving an episode URL
+    // against the per-title folder, especially for legacy artwork-only folders.
+    if (item?.cachedDetails?.compact && typeof detailedItem === "function") item = await detailedItem(item);
     const result = {};
-    // The current artwork pipeline stores one entry per image path using
-    // `id:image:<path-hash>` keys. Read those first: the selected folder may
-    // not contain these blobs, and looking up only the older poster/cache
-    // keys silently omitted IndexedDB-only galleries from transfer files.
-    const candidates = collectAllImageCandidates(item);
-    const imageRefs = candidates.flatMap(candidate => candidate.paths.map(path => ({
-      path,
-      key: `${String(item.id)}:image:${imageHash(JSON.stringify(path))}`,
-      signature: imageHash(candidate.source)
-    })));
-    if (imageRefs.length && window.SplitAppIDB?.getImages) {
-      try {
-        const hits = new Map(await window.SplitAppIDB.getImages(imageRefs.map(ref => [ref.key, ref.signature])));
-        for (const ref of imageRefs) {
-          const blob = hits.get(ref.key);
-          if (blob && !result[ref.path.join(".")]) result[ref.path.join(".")] = `data:${blob.type || "image/webp"};base64,${await blobAsBase64(blob)}`;
+    const onlySource = typeof options.source === "string" ? options.source : "";
+    const onlySources = new Set(Array.isArray(options.sources) ? options.sources.map(String) : []);
+    const hasSourceFilter = Boolean(onlySource || onlySources.size);
+    let folderPlugin = null, folderUri = "", folderFiles = [], folder = null;
+    const referencedPaths = new Set((Array.isArray(item?.localImageFiles) ? item.localImageFiles : [])
+      .flatMap(ref => Array.isArray(ref?.paths) ? ref.paths : [])
+      .map(path => JSON.stringify((Array.isArray(path) ? path : []).map(String))));
+    const missingArtworkRefs = !options.cacheOnly && collectAllImageCandidates(item).some(candidate => candidate.paths.some(path => !referencedPaths.has(JSON.stringify(path.map(String)))));
+    // A non-empty root list can still be stale or incomplete (for example it
+    // can contain gallery files but omit `.thumbnail.webp`). Read the title
+    // index whenever any current image path is missing from those references.
+    const needFolderRefs = !options.cacheOnly && (hasSourceFilter || missingArtworkRefs || !Array.isArray(item?.localImageFiles) || !item.localImageFiles.length);
+    if (needFolderRefs) {
+      if (item?.cachedDetails?.compact && typeof detailedItem === "function") item = await detailedItem(item);
+      folderPlugin = window.Capacitor?.Plugins?.BackupFolder;
+      folderUri = await getFolderUri({ prompt: false });
+      if (folderUri && folderPlugin?.listFiles) {
+        folder = await findItemFolder(folderPlugin, folderUri, item);
+        folderFiles = folder ? (await folderPlugin.listFiles({ uri: folder.uri }))?.files || [] : [];
+        const index = folderFiles.find(file => file.name === "index.json" && file.uri);
+        if (index && folderPlugin.readFile) {
+          try {
+            const saved = JSON.parse((await folderPlugin.readFile({ uri: index.uri }))?.content || "null");
+            if (saved && String(saved.id) === String(item.id)) {
+              item.cachedDetails = saved.cachedDetails || item.cachedDetails;
+              item.image ||= saved.image || "";
+              item.backdrop ||= saved.backdrop || "";
+              item.customCover ||= saved.customCover || "";
+              // The per-title index is the source of truth for filenames in
+              // this folder. The root database can keep older image-N links
+              // after an artwork reindex, so refresh even non-empty refs.
+              if (Array.isArray(saved.localImageFiles)) item.localImageFiles = saved.localImageFiles;
+              if (Object.prototype.hasOwnProperty.call(saved, "thumbnailPath")) item.thumbnailPath = saved.thumbnailPath || "";
+              if (Object.prototype.hasOwnProperty.call(saved, "thumbnailMime")) item.thumbnailMime = saved.thumbnailMime || "";
+              if (Object.prototype.hasOwnProperty.call(saved, "localImageFingerprint")) item.localImageFingerprint = saved.localImageFingerprint || "";
+              if (item?.cachedDetails?.compact && saved.cachedDetails && !saved.cachedDetails.compact) item.cachedDetails = saved.cachedDetails;
+            }
+          } catch (_) {}
         }
-      } catch (error) { console.warn(`Could not read IndexedDB artwork for ${item.title || item.id}`, error); }
+      }
     }
-    const artworkEntries = artworkCacheEntries(item);
-    const refs = artworkEntries.flatMap(entry => entry.paths.map(path => ({ path, candidate: entry, key: entry.key, sig: entry.signature })));
-    const cached = new Map();
+    // Blobs are keyed through artworkCacheEntries in the thumbs store. The
+    // separate `images` store is only a URL catalog, not the image Blob cache.
+    const isCoreArt = entry => entry.key.endsWith(":p") || entry.paths.some(path => path.some(part => /backdrop|landscapeImage|backgroundImage/i.test(String(part))));
+    const isEpisodeStill = entry => entry.paths.some(path => path.includes("episodesById") || (path[0] === "cachedDetails" && path[1] === "sections" && item.cachedDetails?.sections?.[Number(path[2])]?.kind === "episodes" && path.includes("items")));
+    const artworkEntries = artworkCacheEntries(item).filter(entry => {
+      if (onlySource && entry.signature !== onlySource || onlySources.size && !onlySources.has(entry.signature)) return false;
+      if (options.coreOnly) return isCoreArt(entry);
+      if (options.skipCore && isCoreArt(entry)) return false;
+      if (options.skipEpisodeStills && isEpisodeStill(entry)) return false;
+      return true;
+    });
+    const refs = artworkEntries.flatMap(entry => entry.paths.map(path => ({ path, candidate: entry, key: entry.key, stableKey: entry.stableKey, sig: entry.signature })));
+    const cached = new Map(), cachedBySignature = new Map();
+    if (artworkEntries.length && window.SplitAppIDB?.getDetailArtwork) {
+      try {
+        const hits = await window.SplitAppIDB.getDetailArtwork(artworkEntries.map(entry => [entry.stableKey, entry.signature]));
+        hits.forEach(([key, blob]) => cached.set(key, blob));
+      } catch (error) { console.warn(`Could not read saved detail artwork for ${item.title || item.id}`, error); }
+    }
     if (refs.length && window.SplitAppIDB?.getThumbs) {
       try {
-        const hits = await window.SplitAppIDB.getThumbs(artworkEntries.map(entry => [entry.key, entry.signature]));
+        const hits = await window.SplitAppIDB.getThumbs(artworkEntries.map(entry => [entry.key, entry.cacheSignature || entry.signature]));
         hits.forEach(([key, blob]) => cached.set(key, blob));
-        for (const ref of refs) { const blob = cached.get(ref.key); if (blob && !result[ref.path.join(".")]) result[ref.path.join(".")] = `data:${blob.type || "image/webp"};base64,${await blobAsBase64(blob)}`; }
+        const missing = artworkEntries.filter(entry => !cached.has(entry.stableKey) && !cached.has(entry.key));
+        if (missing.length && window.SplitAppIDB.getThumbsBySignature) {
+          const lookupSignatures = [...new Set(missing.flatMap(entry => artworkSignatureVariants(entry.signature)))];
+          const signatureHits = await window.SplitAppIDB.getThumbsBySignature(lookupSignatures);
+          signatureHits.forEach(([signature, blob]) => cachedBySignature.set(artworkSignatureKey(signature), blob));
+        }
+        const recovered = new Map(), base64ByBlob = new Map();
+        const resolvedRefs = refs.map(ref => ({ ref, blob: cached.get(ref.stableKey) || cached.get(ref.key) || cachedBySignature.get(artworkSignatureKey(ref.sig)) })).filter(row => row.blob);
+        // Several paths can point at one cached image. Convert each unique
+        // Blob once and keep only a small number of conversions in flight so
+        // profile-cover never serializes a whole episode gallery at once.
+        for (let offset = 0; offset < resolvedRefs.length; offset += 8) {
+          await Promise.all(resolvedRefs.slice(offset, offset + 8).map(async ({ ref, blob }) => {
+            if (!base64ByBlob.has(blob)) base64ByBlob.set(blob, blobAsBase64(blob));
+            if (!cached.has(ref.stableKey)) recovered.set(ref.stableKey, [ref.stableKey, ref.sig, blob, ref.candidate.itemId]);
+            const dataUrl = `data:${blob.type || "image/webp"};base64,${await base64ByBlob.get(blob)}`;
+            if (!result[`imageUrl:${ref.candidate.signature}`]) result[`imageUrl:${ref.candidate.signature}`] = dataUrl;
+            if (!result[ref.path.join(".")]) result[ref.path.join(".")] = dataUrl;
+          }));
+        }
+        if (recovered.size && window.SplitAppIDB.putDetailArtwork) await window.SplitAppIDB.putDetailArtwork([...recovered.values()]);
       } catch (error) { console.warn(`Could not read cached artwork for ${item.title || item.id}`, error); }
     }
-    const episodeRows = (item?.cachedDetails?.sections || []).filter(section => section?.kind === "episodes").flatMap(section => section.items || [])
-      .filter(episode => episode?.id != null && /^https:\/\//i.test(String(episode.image || "")));
+    // Let the detail screen paint its cover/backdrop before gallery conversion.
+    // Episode stills use the Blob URL hydrator, avoiding a large base64 copy here.
+    if (options.coreOnly) return result;
+    const episodeRows = (options.skipEpisodeStills ? [] : (item?.cachedDetails?.sections || []).filter(section => section?.kind === "episodes").flatMap(section => section.items || []))
+      .filter(episode => episode?.id != null && /^https:\/\//i.test(String(episode.image || "")) && (!onlySource || episode.image === onlySource) && (!onlySources.size || onlySources.has(String(episode.image || ""))));
     if (episodeRows.length && window.SplitAppIDB?.getThumbs) {
       const unique = new Map(episodeRows.map(episode => [String(episode.id), episode]));
       const pairs = [...unique].map(([id, episode]) => [`${app.key}:episode:${String(item.id)}:${id}`, String(episode.image)]);
@@ -543,19 +696,34 @@
         }
       } catch (error) { console.warn(`Could not read cached episode artwork for ${item.title || item.id}`, error); }
     }
-    const plugin = window.Capacitor?.Plugins?.BackupFolder;
-    const uri = await getFolderUri({ prompt: false });
-    if (uri && plugin?.listFiles && plugin?.readBinaryFile && Array.isArray(item?.localImageFiles)) {
-      const folder = await findItemFolder(plugin, uri, item);
-      const files = folder ? (await plugin.listFiles({ uri: folder.uri }))?.files || [] : [];
-      for (const image of item.localImageFiles) {
+    const plugin = options.cacheOnly ? null : folderPlugin || window.Capacitor?.Plugins?.BackupFolder;
+    const uri = options.cacheOnly ? "" : folderUri || await getFolderUri({ prompt: false });
+    if (uri && plugin?.listFiles && plugin?.readBinaryFile) {
+      if (!folder) folder = await findItemFolder(plugin, uri, item);
+      const files = folderFiles.length ? folderFiles : folder ? (await plugin.listFiles({ uri: folder.uri }))?.files || [] : [];
+      if (folder && files.length && !item.localImageFiles?.length) {
+        await recoverArtworkOnlyFolder(item, plugin, folder, files);
+      }
+      const selectedPaths = hasSourceFilter ? new Set([
+        ...artworkEntries.flatMap(entry => entry.paths.map(path => path.join("."))),
+        ...episodeRows.map(episode => `cachedDetails.episodesById.${episode.id}.image`),
+        ...episodeRows.flatMap(episode => (item.cachedDetails?.sections || []).flatMap((section, sectionIndex) => section?.kind === "episodes" ? (section.items || []).flatMap((row, rowIndex) => row?.id === episode.id ? [`cachedDetails.sections.${sectionIndex}.items.${rowIndex}.image`] : []) : []))
+      ]) : null;
+      for (const image of Array.isArray(item?.localImageFiles) ? item.localImageFiles : []) {
+      if (selectedPaths && !(image.paths || []).some(path => selectedPaths.has(path.join(".")))) continue;
+      const episodeImage = (image.paths || []).some(path => path.includes("episodesById") || (path[0] === "cachedDetails" && path[1] === "sections" && item.cachedDetails?.sections?.[Number(path[2])]?.kind === "episodes" && path.includes("items")));
+      if (options.skipEpisodeStills && episodeImage) continue;
       const file = files.find(entry => entry.name === image.fileName && entry.uri);
       if (!file) continue;
       try {
         const value = await plugin.readBinaryFile({ uri: file.uri, maxBytes: 16 * 1024 * 1024 });
         if (!value?.base64Content) continue;
         const dataUrl = `data:${image.mimeType || "image/jpeg"};base64,${value.base64Content}`;
-        for (const path of image.paths || []) result[path.join(".")] = dataUrl;
+        for (const path of image.paths || []) {
+          if (!result[path.join(".")]) result[path.join(".")] = dataUrl;
+          const candidate = collectAllImageCandidates(item).find(entry => entry.paths.some(entryPath => entryPath.length === path.length && entryPath.every((part, index) => String(part) === String(path[index]))));
+          if (candidate && !result[`imageUrl:${candidate.source}`]) result[`imageUrl:${candidate.source}`] = dataUrl;
+        }
       } catch (error) { console.warn(`Could not read local image ${image.fileName}`, error); }
       }
     }
@@ -649,9 +817,8 @@
     } finally { if (requestTimer) clearTimeout(requestTimer); }
   }
 
-  // Cache every episode still from the saved guide, not just rows the user has
-  // scrolled into view. The detail record remains the source of truth for the
-  // remote URL; this image cache provides a persistent offline copy.
+  // Cache episode stills only for the season the user opens. Fetching a full
+  // guide at once can overwhelm slower devices and delay the open season.
   const episodeImageJobs = new Map();
   const episodeThumbKey = (itemId, episodeId) => `${app.key}:episode:${String(itemId)}:${String(episodeId)}`;
   const comparableArtworkUrl = value => {
@@ -662,9 +829,10 @@
       return url.href;
     } catch (_) { return String(value || ""); }
   };
-  async function cacheEpisodeThumbnails(item, onProgress = () => {}) {
+  async function cacheEpisodeThumbnails(item, onProgress = () => {}, selectedSeason = null) {
     if (!item?.id || imageStorage !== "all" || !window.SplitAppIDB?.getThumbs || !window.SplitAppIDB?.putThumbs) return { cached: 0, skipped: true };
-    const id = String(item.id), active = episodeImageJobs.get(id);
+    const id = String(item.id), seasonFilter = selectedSeason == null ? "" : String(selectedSeason), jobKey = `${id}:${seasonFilter}`;
+    const active = episodeImageJobs.get(jobKey);
     if (active) { active.listeners.add(onProgress); return active.promise; }
     const urls = new Map(), episodeSeasons = new Map();
     const seriesArtwork = new Set([
@@ -675,24 +843,39 @@
     for (const section of item.cachedDetails?.sections || []) {
       if (section?.kind !== "episodes") continue;
       for (const episode of section.items || []) {
+        const season = String(episode.season ?? section.season ?? section.title?.match(/season\s*(\d+)/i)?.[1] ?? "?");
+        if (seasonFilter && season !== seasonFilter) continue;
         const url = String(episode?.image || "");
         if (episode?.id != null && /^https:\/\//i.test(url) && !seriesArtwork.has(comparableArtworkUrl(url))) {
           const id = String(episode.id);
           urls.set(id, url);
-          episodeSeasons.set(id, String(episode.season ?? section.season ?? section.title?.match(/season\s*(\d+)/i)?.[1] ?? "?"));
+          episodeSeasons.set(id, season);
         }
       }
     }
     const listeners = new Set([onProgress]), report = value => listeners.forEach(listener => { try { listener(value); } catch (_) {} });
     const task = (async () => {
       let cached = 0, completed = 0, failed = 0;
+      const downloadThumbnail = source => {
+        let timer;
+        return Promise.race([
+          makeThumbnail(source),
+          new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("Artwork image timed out.")), 30000); })
+        ]).finally(() => clearTimeout(timer));
+      };
       const seasonOf = episodeId => episodeSeasons.get(episodeId) || "?";
       const entries = [...urls].map(([episodeId, url]) => [episodeThumbKey(id, episodeId), url, episodeId]);
       const seasons = new Set(entries.map(([, , episodeId]) => seasonOf(episodeId)));
       const seasonsDone = new Set();
       report({ status: "images", total: entries.length, completed: 0, failed: 0, seasons: seasons.size, seasonsDone: 0, season: "", cached: 0 });
-      for (let offset = 0; offset < entries.length; offset += 6) {
-        const batch = entries.slice(offset, offset + 6);
+      // Keep the image preparation and IndexedDB transaction bounded. A six
+      // image batch used to report all of its rows complete before the Blob
+      // write had committed, so the last visible counter could sit at 100%
+      // while the item was still running. Smaller commits also reduce peak
+      // base64/Blob memory on WebView devices with large episode guides.
+      const batchSize = 3;
+      for (let offset = 0; offset < entries.length; offset += batchSize) {
+        const batch = entries.slice(offset, offset + batchSize);
         let already;
         try { already = new Map(await window.SplitAppIDB.getThumbs(batch.map(([key, url]) => [key, url]))); }
         catch (_) {
@@ -702,77 +885,119 @@
           continue;
         }
         const writes = [];
-        let activeSeason = "";
-        for (const [key, signature, episodeId] of batch) {
-          activeSeason = seasonOf(episodeId);
-          if (!already.has(key)) try {
-              const image = await makeThumbnail(signature);
-              if (image?.base64Content) {
-                const binary = atob(image.base64Content), bytes = new Uint8Array(binary.length);
-                for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
-                writes.push([key, signature, new Blob([bytes], { type: image.mimeType || "image/webp" })]);
-              } else failed++;
-            } catch (_) { failed++; }
-          else cached++;
-          completed++;
-        }
+        const outcomes = await mapLimited(batch, 3, async ([key, signature, episodeId]) => {
+          if (already.has(key)) return { cached: 1 };
+          try {
+            const image = await downloadThumbnail(signature);
+            if (!image?.base64Content) return { failed: 1 };
+            const binary = atob(image.base64Content), bytes = new Uint8Array(binary.length);
+            for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
+            return { write: [key, signature, new Blob([bytes], { type: image.mimeType || "image/webp" })] };
+          } catch (_) { return { failed: 1 }; }
+        });
+        outcomes.forEach(outcome => { cached += outcome.cached || 0; failed += outcome.failed || 0; if (outcome.write) writes.push(outcome.write); });
+        const activeSeason = seasonOf(batch.at(-1)?.[2]);
+        if (writes.length) report({ status: "saving", total: entries.length, completed, failed, seasons: seasons.size, seasonsDone: seasonsDone.size, season: activeSeason, cached });
         if (writes.length) {
           try { await window.SplitAppIDB.putThumbs(writes); cached += writes.length; }
           catch (_) { failed += writes.length; }
         }
-        const remainingSeasons = new Set(entries.slice(offset + 6).map(([, , episodeId]) => seasonOf(episodeId)));
+        completed += batch.length;
+        const remainingSeasons = new Set(entries.slice(offset + batchSize).map(([, , episodeId]) => seasonOf(episodeId)));
         new Set(batch.map(([, , episodeId]) => seasonOf(episodeId))).forEach(season => {
           if (!remainingSeasons.has(season)) seasonsDone.add(season);
         });
         report({ status: "images", total: entries.length, completed, failed, seasons: seasons.size, seasonsDone: seasonsDone.size, season: activeSeason, cached });
-        if (offset + 6 < entries.length) await new Promise(resolve => setTimeout(resolve, 0));
+        if (offset + batchSize < entries.length) await new Promise(resolve => setTimeout(resolve, 0));
       }
+      // IndexedDB is the durable image cache used by the sync status. Folder
+      // mirroring is recovery work and must not hold a completed image counter
+      // open while SAF enumerates folders in the background.
+      if (cached && typeof activeFolderUri !== "undefined" && activeFolderUri) syncFolderArtwork(item).catch(error => console.warn("Could not mirror episode artwork to the selected folder", error));
       return { cached, total: entries.length, failed };
-    })().finally(() => episodeImageJobs.delete(id));
-    episodeImageJobs.set(id, { promise: task, listeners });
+    })().finally(() => episodeImageJobs.delete(jobKey));
+    episodeImageJobs.set(jobKey, { promise: task, listeners });
     return task;
   }
 
   // Persist the rest of a title's artwork beside episode stills. Keys are
-  // derived from the metadata path so detail pages can restore galleries and
-  // backdrops without depending on WebView's disposable HTTP cache.
+  // stable per title and source URL in a byte-bounded detail-art store. The
+  // older thumbs keys remain populated for list posters and migration reads.
   async function cacheArtwork(item, onProgress = () => {}) {
-    if (!item?.id || imageStorage !== "all" || !window.SplitAppIDB?.getThumbs || !window.SplitAppIDB?.putThumbs) return { cached: 0, skipped: true };
-    const entries = artworkCacheEntries(item).map(({ key, signature }) => [key, signature]);
+    if (!item?.id || imageStorage === "online" || !window.SplitAppIDB?.getThumbs || !window.SplitAppIDB?.putThumbs || !window.SplitAppIDB?.getDetailArtwork || !window.SplitAppIDB?.putDetailArtwork) return { cached: 0, skipped: true };
+    const entries = artworkCacheEntries(item).filter(entry => {
+      const coreArt = entry.key.endsWith(":p") || entry.paths.some(path => path.some(part => /backdrop|landscapeImage|backgroundImage/i.test(String(part))));
+      const episodeStill = entry.paths.some(path => path.includes("episodesById") || (path[0] === "cachedDetails" && path[1] === "sections" && item.cachedDetails?.sections?.[Number(path[2])]?.kind === "episodes" && path.includes("items")));
+      return (imageStorage === "all" || coreArt) && !episodeStill;
+    });
     let cached = 0, failed = 0;
+    const downloadThumbnail = source => {
+      let timer;
+      return Promise.race([
+        makeThumbnail(source),
+        new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("Artwork image timed out.")), 30000); })
+      ]).finally(() => clearTimeout(timer));
+    };
     for (let offset = 0; offset < entries.length; offset += 6) {
       const batch = entries.slice(offset, offset + 6);
-      let existing;
-      try { existing = new Map(await window.SplitAppIDB.getThumbs(batch)); }
-      catch (_) { failed += batch.length; continue; }
-      const writes = [];
-      for (const [key, signature] of batch) {
-        if (existing.has(key)) { cached++; continue; }
+      let existing, detailExisting;
+      try {
+        [existing, detailExisting] = await Promise.all([
+          window.SplitAppIDB.getThumbs(batch.map(entry => [entry.key, entry.cacheSignature || entry.signature])).then(rows => new Map(rows)),
+          window.SplitAppIDB.getDetailArtwork(batch.map(entry => [entry.stableKey, entry.signature])).then(rows => new Map(rows))
+        ]);
+      }
+      catch (_) {
+        failed += batch.length;
+        onProgress({ status: "artwork", total: entries.length, completed: Math.min(offset + batch.length, entries.length), cached, failed });
+        continue;
+      }
+      const writes = [], detailWrites = [];
+      const outcomes = await mapLimited(batch, 3, async entry => {
+        const cacheSignature = entry.cacheSignature || entry.signature;
+        const oldBlob = existing.get(entry.key), savedDetail = detailExisting.get(entry.stableKey);
+        if (savedDetail) {
+          return { cached: 1, write: oldBlob ? null : [entry.key, cacheSignature, savedDetail] };
+        }
+        if (oldBlob) return { cached: 1, detailWrite: [entry.stableKey, entry.signature, oldBlob, entry.itemId] };
         try {
-          const image = await makeThumbnail(signature);
-          if (!image?.base64Content) { failed++; continue; }
+          const image = await downloadThumbnail(entry.signature);
+          if (!image?.base64Content) return { failed: 1 };
           const binary = atob(image.base64Content), bytes = new Uint8Array(binary.length);
           for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
-          writes.push([key, signature, new Blob([bytes], { type: image.mimeType || "image/webp" })]);
-        } catch (_) { failed++; }
-      }
+          const blob = new Blob([bytes], { type: image.mimeType || "image/webp" });
+          return { write: [entry.key, cacheSignature, blob], detailWrite: [entry.stableKey, entry.signature, blob, entry.itemId] };
+        } catch (_) { return { failed: 1 }; }
+      });
+      outcomes.forEach(outcome => { cached += outcome.cached || 0; failed += outcome.failed || 0; if (outcome.write) writes.push(outcome.write); if (outcome.detailWrite) detailWrites.push(outcome.detailWrite); });
       if (writes.length) {
         try { await window.SplitAppIDB.putThumbs(writes); cached += writes.length; }
         catch (_) { failed += writes.length; }
       }
+      if (detailWrites.length) {
+        try { await window.SplitAppIDB.putDetailArtwork(detailWrites); }
+        catch (_) { failed += detailWrites.length; }
+      }
       onProgress({ status: "artwork", total: entries.length, completed: Math.min(offset + batch.length, entries.length), cached, failed });
       if (offset + batch.length < entries.length) await new Promise(resolve => setTimeout(resolve, 0));
     }
+    if (cached && typeof activeFolderUri !== "undefined" && activeFolderUri) syncFolderArtwork(item).catch(error => console.warn("Could not mirror title artwork to the selected folder", error));
     return { cached, total: entries.length, failed };
   }
 
   function artworkCacheEntries(item) {
     if (!item?.id) return [];
-    const id = String(item.id), primary = String(item.customCover || item.localThumbnailData || item.localPortraitData || item.image || item.cachedDetails?.portraitImage || ""), used = new Set();
-    return collectAllImageCandidates(item).filter(candidate => /^https:\/\//i.test(candidate.source)).map(candidate => {
+    const details = item.cachedDetails, sections = details?.sections, sectionItems = sections?.map(section => section?.items);
+    const state = [item.id, item.updatedAt, item.metadataFetchedAt, item.image, item.customCover, item.backdrop, item.localLandscapeData, item.localPortraitData, item.localThumbnailData, item.localImageFingerprint, item.thumbnailPath, details, details?.fetchedAt, details?.portraitImage, details?.landscapeImage, details?.backgroundImage, sections, sections?.length];
+    const cache = artworkCacheEntries.cache || (artworkCacheEntries.cache = new WeakMap());
+    const previous = cache.get(item);
+    if (previous && previous.state.every((value, index) => value === state[index]) && previous.sectionItems?.length === sectionItems?.length && previous.sectionItems?.every((value, index) => value === sectionItems[index])) return previous.entries;
+    const id = String(item.id), primary = String(/^https?:\/\//i.test(String(item.customCover || "")) ? item.customCover : item.image || item.cachedDetails?.portraitImage || item.localPortraitData || item.localThumbnailData || ""), used = new Set();
+    const entries = collectAllImageCandidates(item).filter(candidate => /^https:\/\//i.test(candidate.source)).map(candidate => {
       const hasImagePath = candidate.paths.some(path => path.length === 1 && path[0] === "image");
+      const isPrimaryPoster = hasImagePath && candidate.source === primary;
       const detailPath = candidate.paths.find(path => !(path.length === 1 && path[0] === "image"));
-      let key = hasImagePath && candidate.source === primary ? `${id}:p`
+      let key = isPrimaryPoster ? `${id}:p`
         : `${app.key}:art:${id}:${(detailPath || ["alternate", candidate.source]).map(part => encodeURIComponent(String(part))).join(".")}`;
       if (used.has(key)) {
         let hash = 0x811c9dc5;
@@ -780,37 +1005,124 @@
         key = `${key}:alt:${(hash >>> 0).toString(16)}`;
       }
       used.add(key);
-      return { key, signature: candidate.source, paths: candidate.paths.filter(path => key === `${id}:p` || !(path.length === 1 && path[0] === "image")) };
+      const cacheSignature = isPrimaryPoster
+        ? String(item.localImageFingerprint || item.thumbnailPath || (/^https?:\/\//i.test(String(item.customCover || "")) ? item.customCover : "") || item.image || item.cachedDetails?.portraitImage || candidate.source)
+        : candidate.source;
+      let hashA = 0x811c9dc5, hashB = 0x9e3779b9;
+      for (let index = 0; index < candidate.source.length; index++) {
+        const code = candidate.source.charCodeAt(index);
+        hashA = Math.imul(hashA ^ code, 0x01000193);
+        hashB = Math.imul(hashB ^ (code + index), 0x85ebca6b);
+      }
+      const stableKey = `${app.key}:detail-art:${id}:${candidate.source.length}:${(hashA >>> 0).toString(16)}${(hashB >>> 0).toString(16)}`;
+      return { key, stableKey, itemId: id, signature: candidate.source, cacheSignature, paths: candidate.paths.filter(path => key === `${id}:p` || !(path.length === 1 && path[0] === "image")) };
     });
+    cache.set(item, { state, sectionItems, entries });
+    return entries;
   }
 
-  async function syncFolderTree(payload, uri) {
+  async function cachedImageForFolder(item, candidate) {
+    const id = String(item?.id || ""), paths = candidate.paths || [];
+    const episodePath = paths.find(path => path[0] === "cachedDetails" && path[1] === "episodesById" && path[3] === "image");
+    let episodeId = episodePath?.[2];
+    if (episodeId == null) {
+      const sectionPath = paths.find(path => path[0] === "cachedDetails" && path[1] === "sections" && path[3] === "items" && path[5] === "image");
+      const section = sectionPath && item.cachedDetails?.sections?.[Number(sectionPath[2])];
+      const episode = section?.kind === "episodes" ? section.items?.[Number(sectionPath[4])] : null;
+      if (episode?.id != null) episodeId = String(episode.id);
+    }
+    const requests = [];
+    if (episodeId != null && window.SplitAppIDB?.getThumbs) requests.push([`${app.key}:episode:${id}:${episodeId}`, candidate.source]);
+    const artEntries = artworkCacheEntries(item).filter(entry => entry.signature === candidate.source);
+    for (const entry of artEntries) requests.push([entry.key, entry.cacheSignature || entry.signature]);
+    for (const path of paths) {
+      const ref = imageCacheRef(item, path, candidate.source);
+      requests.push([ref.key, ref.sig]);
+    }
+    if (requests.length && window.SplitAppIDB?.getThumbs) {
+      try {
+        const hits = await window.SplitAppIDB.getThumbs(requests);
+        if (hits.length) {
+          const blob = hits[0][1];
+          return { base64Content: await blobAsBase64(blob), mimeType: blob.type || "image/webp" };
+        }
+      } catch (_) {}
+    }
+    if (artEntries.length && window.SplitAppIDB?.getDetailArtwork) {
+      try {
+        const hits = await window.SplitAppIDB.getDetailArtwork(artEntries.map(entry => [entry.stableKey, entry.signature]));
+        if (hits.length) {
+          const blob = hits[0][1];
+          return { base64Content: await blobAsBase64(blob), mimeType: blob.type || "image/webp" };
+        }
+      } catch (_) {}
+    }
+    return null;
+  }
+
+  async function syncFolderTree(payload, uri, { preserveUnlisted = false, localOnlyArtwork = false, targetItemOnly = false, onProgress } = {}) {
     const plugin = window.Capacitor?.Plugins?.BackupFolder;
     if (!uri || !plugin?.writeNestedFile || !plugin?.writeNestedBinaryFile) return;
     const treePath = [folderTreeName];
-    const hashes = readFolderHashes(uri);
-    const imageHashes = readFolderImageHashes(uri);
+    // A title-scoped artwork write does not need to parse or rewrite the
+    // full-library hash indexes. The title's index.json and IndexedDB remain
+    // authoritative; the next full folder pass can rebuild these accelerators.
+    const hashes = targetItemOnly ? {} : readFolderHashes(uri);
+    const imageHashes = targetItemOnly ? {} : readFolderImageHashes(uri);
     const markerKey = `${folderItemHashKey}_nomedia_v2`;
-    if (localStorage.getItem(markerKey) !== uri) {
-      try {
-        await plugin.writeNestedFile({ uri, dirPath: treePath, fileName: ".nomedia", content: "" });
-        const rootFiles = (await plugin.listFiles({ uri }))?.files || [];
-        const tree = rootFiles.find(file => file.name === folderTreeName && file.uri);
-        const treeFiles = tree ? (await plugin.listFiles({ uri: tree.uri }))?.files || [] : [];
-        for (const legacyMarker of treeFiles.filter(file => file.name === ".nomedia.json" && file.uri)) {
-          try { await plugin.deleteFile?.({ uri: legacyMarker.uri }); } catch (_) {}
-        }
-        localStorage.setItem(markerKey, uri);
-      } catch (_) {}
-    }
+    // Keep the media-scanner guard present even when the folder URI has not
+    // changed; users and document providers can remove hidden marker files.
+    // SAF can append `.json` when a hidden dotfile is created as application/json.
+    // Use the binary writer so the filename stays exactly `.nomedia`, which
+    // Android’s media scanner recognizes.
+    try { await plugin.writeNestedBinaryFile({ uri, dirPath: treePath, fileName: ".nomedia", base64Content: "" }); } catch (_) {}
+    try {
+      while (localOnlyArtwork && activeFolderSnapshots > 0) await new Promise(resolve => setTimeout(resolve, 1500));
+      const rootFiles = (await plugin.listFiles({ uri }))?.files || [];
+      const tree = rootFiles.find(file => file.name === folderTreeName && file.uri);
+      const treeFiles = tree ? (await plugin.listFiles({ uri: tree.uri }))?.files || [] : [];
+      for (const legacyMarker of treeFiles.filter(file => /^\.nomedia(?: \(\d+\))?\.json$/i.test(file.name) && file.uri)) {
+        try { await plugin.deleteFile?.({ uri: legacyMarker.uri }); } catch (_) {}
+      }
+      localStorage.setItem(markerKey, uri);
+    } catch (_) {}
 
-    const pendingItems = payload.items.filter(item => item?.id);
+    const pendingItems = await detailedItems(payload.items.filter(item => item?.id));
     const rootFiles = (await plugin.listFiles({ uri }))?.files || [];
     const tree = rootFiles.find(file => file.name === folderTreeName && file.uri);
     const oldTreeFiles = tree ? (await plugin.listFiles({ uri: tree.uri }))?.files || [] : [];
     const migrationPass = !oldTreeFiles.some(file => file.name === folderLayoutMarker && file.uri);
     const existingGameFolders = new Map();
-    const categoryListings = (await Promise.all(oldTreeFiles.filter(file => ["movies", "series", "shows", "titles"].includes(file.name) && file.uri).map(directory => listCategoryItemFolders(plugin, directory)))).flat();
+    let categoryListings;
+    if (targetItemOnly && pendingItems.length === 1) {
+      // A per-title artwork sync must not enumerate every saved-title folder.
+      // On SAF providers that turned one episode-image completion into hundreds
+      // of listFiles bridge calls, leaving the UI row stuck at 100%.
+      const item = pendingItems[0], itemName = itemDirectoryName(item), sourceName = itemSourceFolderName(item);
+      categoryListings = [];
+      const directories = oldTreeFiles.filter(file => ["movies", "series", "shows", "titles"].includes(file.name) && file.uri
+        && (categoryFolderKind(file.name) === item.category || file.name === "titles"));
+      for (const directory of directories) {
+        const children = (await plugin.listFiles({ uri: directory.uri }))?.files || [];
+        const sourceFolder = children.find(file => file.name === sourceName && file.uri);
+        if (sourceFolder) {
+          const sourceChildren = (await plugin.listFiles({ uri: sourceFolder.uri }))?.files || [];
+          const folder = sourceChildren.find(file => file.name === itemName && file.uri);
+          if (folder) {
+            const files = (await plugin.listFiles({ uri: folder.uri }))?.files || [];
+            categoryListings.push({ folder, files, categoryName: directory.name, sourceName, sourceFolder, legacy: false });
+          }
+        }
+        // Legacy layout: category/title directly, or the pre-category titles/title path.
+        const legacyFolder = children.find(file => file.name === itemName && file.uri);
+        if (legacyFolder) {
+          const files = (await plugin.listFiles({ uri: legacyFolder.uri }))?.files || [];
+          categoryListings.push({ folder: legacyFolder, files, categoryName: directory.name, sourceName: "", legacy: true });
+        }
+      }
+    } else {
+      categoryListings = (await Promise.all(oldTreeFiles.filter(file => ["movies", "series", "shows", "titles"].includes(file.name) && file.uri).map(directory => listCategoryItemFolders(plugin, directory)))).flat();
+    }
     for (const row of categoryListings) {
       const { categoryName, sourceName, folder } = row;
       if (!folder?.uri) continue;
@@ -823,9 +1135,11 @@
       }
     }
     const syncedIds = new Set();
+    let completedItems = 0;
+    const reportProgress = () => onProgress?.(++completedItems);
     const syncItem = async item => {
       const dirPath = itemFolderPath(item);
-      const thumbnailPath = `${dirPath.join("/")}/.thumbnail`;
+      const thumbnailDirectory = dirPath.join("/");
         let imageWritten = true, imageDeferred = false;
       try {
         const itemHash = itemFingerprint(folderIndexItem(item));
@@ -836,10 +1150,13 @@
         // metadata. Per-title mirror folders are for saved artwork; creating
         // 10,000 metadata-only directories adds SAF calls and memory without
         // making a poster more available offline.
-        const hasExistingArtwork = (destinationItem?.files || []).some(file => file.name === ".thumbnail" || file.name.startsWith(".image-"));
+        const hasExistingArtwork = (destinationItem?.files || []).some(file => isArtworkFileName(file.name));
         const hasInlineArtwork = candidates.some(candidate => /^data:image\//i.test(candidate.source));
-        if (!hasSavedArtwork(item) && !hasInlineArtwork && !hasExistingArtwork) {
-          syncedIds.add(id); hashes[id] = itemHash; return;
+        // Remote URLs in saved provider details are eligible for local mirroring.
+        // Previously this returned early for URL-only titles, so the selected
+        // folder stayed empty even after the artwork cache had fetched them.
+        if (!candidates.length && !hasSavedArtwork(item) && !hasInlineArtwork && !hasExistingArtwork) {
+          syncedIds.add(id); hashes[id] = itemHash; reportProgress(); return;
         }
         const itemId = itemDirectoryName(item), category = categoryFolderName(item);
         const legacyItem = existingGameFolders.get(`${category}/${itemId}`)
@@ -869,12 +1186,9 @@
         // legacy folders are removed only after a successful destination sync.
         // Trust either proof during a marker-only pass to avoid one SAF read
         // per item. If legacy data remains, keep verifying before deleting it.
-        if (migrationPass && destinationItem && (!legacyItem || hashes[id] === itemHash)) {
-          syncedIds.add(id);
-          if (!legacyItem) hashes[id] = itemHash;
-          return;
-        }
-        if (destinationItem && hashes[id] === itemHash && cachedImages?.fingerprint === imageHash && await cacheFilesExist(cachedImages.files)) { syncedIds.add(id); return; }
+        const destinationHasIndex = (destinationItem?.files || []).some(file => file.name === "index.json");
+        if (destinationItem && destinationHasIndex && hashes[id] === itemHash && cachedImages?.fingerprint === imageHash
+          && hasCompleteArtworkRefs(cachedImages.files, candidates) && await cacheFilesExist(cachedImages.files)) { syncedIds.add(id); reportProgress(); return; }
         await loadExistingFiles();
         existingFiles.forEach(file => existingNames.add(file.name));
         // Resume a migration interrupted after writing an item folder. Reuse its
@@ -888,9 +1202,10 @@
                 && (Number(saved.updatedAt) || 0) === (Number(item.updatedAt) || 0)
                 && saved.title === item.title && saved.status === item.status
                 && Number(saved.progress) === Number(item.progress);
-              if (sameRevision) {
+              const sameArtwork = saved?.localImageFingerprint === imageHash;
+              if (sameRevision && sameArtwork) {
                 const savedImages = Array.isArray(saved.localImageFiles) ? saved.localImageFiles : [];
-                if (savedImages.every(file => existingNames.has(file.fileName))) {
+                if (savedImages.length === candidates.length && savedImages.every(file => existingNames.has(file.fileName))) {
                   item.localImageFiles = savedImages;
                   item.thumbnailPath = saved.thumbnailPath || "";
                   item.thumbnailMime = saved.thumbnailMime || "";
@@ -900,6 +1215,7 @@
                   hashes[id] = itemHash;
                   if (savedImages.length) imageHashes[id] = { fingerprint: imageHash, files: savedImages };
                   else delete imageHashes[id];
+                  reportProgress();
                   return;
                 }
               }
@@ -908,10 +1224,10 @@
         }
         const localImageFiles = [];
         const usedFileNames = new Set();
-        if (destinationItem && cachedImages?.fingerprint === imageHash && await cacheFilesExist(cachedImages.files)) {
+        if (destinationItem && cachedImages?.fingerprint === imageHash && hasCompleteArtworkRefs(cachedImages.files, candidates) && await cacheFilesExist(cachedImages.files)) {
           localImageFiles.push(...cachedImages.files);
           cachedImages.files.forEach(file => usedFileNames.add(file.fileName));
-        } else if (destinationItem && item.localImageFingerprint === imageHash && cacheFilesExist(item.localImageFiles)) {
+        } else if (destinationItem && item.localImageFingerprint === imageHash && hasCompleteArtworkRefs(item.localImageFiles, candidates) && cacheFilesExist(item.localImageFiles)) {
           localImageFiles.push(...item.localImageFiles);
           item.localImageFiles.forEach(file => usedFileNames.add(file.fileName));
         } else if (!destinationItem && legacyItem && item.localImageFiles?.length && plugin.readBinaryFile) {
@@ -927,8 +1243,8 @@
             }
           } else imageWritten = false;
         } else if (migrationPass
-          && !existingFiles.some(file => file.name === ".thumbnail" || file.name.startsWith(".image-"))
-          && !legacyFiles.some(file => file.name === ".thumbnail" || file.name.startsWith(".image-"))
+          && !existingFiles.some(file => isArtworkFileName(file.name))
+          && !legacyFiles.some(file => isArtworkFileName(file.name))
           && candidates.some(candidate => /^https?:\/\//i.test(candidate.source))
           && !candidates.some(candidate => /^data:image\//i.test(candidate.source))) {
           // Existing catalogs may only reference online artwork. Do not
@@ -936,12 +1252,22 @@
           imageDeferred = true;
         } else {
           for (const [candidateIndex, candidate] of candidates.entries()) {
-            const fileName = candidate.paths.some(path => path.length === 1 && path[0] === "image")
-              ? ".thumbnail"
-              : `.image-${candidateIndex}`;
-            usedFileNames.add(fileName);
-            const image = await makeThumbnail(candidate.source);
+            // Older folders can contain the artwork files without the compact
+            // index that links them to cachedDetails paths. Rebuild those links
+            // from the stable filename sequence instead of downloading again.
+            const stem = candidate.paths.some(path => path.length === 1 && path[0] === "image") ? ".thumbnail" : `.image-${candidateIndex}`;
+            const savedFile = destinationItem && existingFiles.find(file => file.name.startsWith(`${stem}.`) && isArtworkFileName(file.name));
+            if (savedFile) {
+              usedFileNames.add(savedFile.name);
+              localImageFiles.push({ paths: candidate.paths, fileName: savedFile.name, mimeType: artworkMimeType(savedFile.name) });
+              continue;
+            }
+            const image = await cachedImageForFolder(item, candidate)
+              || (localOnlyArtwork && !/^data:image\//i.test(candidate.source) ? null : await makeThumbnail(candidate.source));
             if (image?.base64Content) {
+              const stem = candidate.paths.some(path => path.length === 1 && path[0] === "image") ? ".thumbnail" : `.image-${candidateIndex}`;
+              const fileName = `${stem}.${artworkExtension(image.mimeType)}`;
+              usedFileNames.add(fileName);
               await plugin.writeNestedBinaryFile({ uri, dirPath, fileName, base64Content: image.base64Content });
               localImageFiles.push({ paths: candidate.paths, fileName, mimeType: image.mimeType });
             } else {
@@ -950,14 +1276,14 @@
           }
         }
         if (!destinationItem && legacyItem && !imageWritten) throw new Error("Could not safely migrate saved artwork; the existing title folder was kept.");
-        const thumbnail = localImageFiles.find(file => file.fileName === ".thumbnail");
+        const thumbnail = localImageFiles.find(file => isThumbnailFileName(file.fileName));
         if (imageWritten && !imageDeferred) item.localImageFingerprint = imageHash;
         else delete item.localImageFingerprint;
-        item.thumbnailPath = thumbnail ? thumbnailPath : "";
+        item.thumbnailPath = thumbnail ? `${thumbnailDirectory}/${thumbnail.fileName}` : "";
         item.thumbnailMime = thumbnail?.mimeType || "";
         item.localImageFiles = localImageFiles;
         for (const oldFile of existingFiles) {
-          if ((oldFile.name.startsWith(".image-") || oldFile.name === ".thumbnail") && !usedFileNames.has(oldFile.name) && oldFile.uri) {
+          if (isArtworkFileName(oldFile.name) && !usedFileNames.has(oldFile.name) && oldFile.uri) {
             try { await plugin.deleteFile?.({ uri: oldFile.uri }); } catch (_) {}
           }
         }
@@ -975,6 +1301,7 @@
         delete hashes[String(item.id)];
         console.warn(`Could not sync ScreenMark item ${item.title || item.id} to the selected folder`, error);
       }
+      reportProgress();
     };
     const itemQueue = [...pendingItems];
     const workerCount = Math.max(1, Math.min(6, Number(payload.preferences?.metadataWorkers) || 4, itemQueue.length || 1));
@@ -982,16 +1309,55 @@
     // for ~1500 games otherwise freezes taps and scrolling), and pause while the app is hidden.
     const idle = () => new Promise(resolve => (window.requestIdleCallback ? window.requestIdleCallback(() => resolve(), { timeout: 800 }) : setTimeout(resolve, 20)));
     let itemQueueIndex = 0;
-    await Promise.all(Array.from({ length: Math.min(workerCount, 3) }, async () => {
+    const folderWorkers = localOnlyArtwork ? 1 : Math.min(workerCount, 3);
+    await Promise.all(Array.from({ length: folderWorkers }, async () => {
       let batch = 0;
       while (itemQueueIndex < itemQueue.length) {
         if (batch++ % 6 === 0) await idle();
+        while (localOnlyArtwork && activeFolderSnapshots > 0) await new Promise(resolve => setTimeout(resolve, 1500));
         if (itemQueueIndex >= itemQueue.length) return;
         await syncItem(itemQueue[itemQueueIndex++]);
       }
     }));
 
-    if (plugin.deleteFile) {
+    while (localOnlyArtwork && activeFolderSnapshots > 0) await new Promise(resolve => setTimeout(resolve, 1500));
+    // Some document providers leave a title's old image files visible but fail
+    // to expose that folder consistently during the main worker pass. Re-list
+    // the tree and make one deterministic recovery pass for live artwork-only
+    // folders, linking only filenames that are physically present.
+    try {
+      if (!targetItemOnly) {
+        const rootFiles = (await plugin.listFiles({ uri }))?.files || [];
+        const tree = rootFiles.find(file => file.name === folderTreeName && file.uri);
+        const treeFiles = tree ? (await plugin.listFiles({ uri: tree.uri }))?.files || [] : [];
+        const categories = treeFiles.filter(file => ["movies", "series", "shows", "titles"].includes(file.name) && file.uri);
+        const liveItems = new Map(pendingItems.map(item => [itemDirectoryName(item), item]));
+        for (const directory of categories) {
+          for (const row of await listCategoryItemFolders(plugin, directory)) {
+            const item = liveItems.get(row.folder.name);
+            const files = row.files || [];
+            if (!item || categoryFolderKind(row.categoryName) !== item.category || row.legacy || row.sourceName !== itemSourceFolderName(item)) continue;
+            if (files.some(file => file.name === "index.json" && file.uri) || !files.some(file => isArtworkFileName(file.name) && file.uri)) continue;
+            const localImageFiles = relinkExistingArtwork(collectImageCandidates(item), files);
+            if (!localImageFiles.length) continue;
+            item.localImageFiles = localImageFiles;
+            const thumbnail = localImageFiles.find(file => isThumbnailFileName(file.fileName));
+            const path = itemFolderPath(item).join("/");
+            item.thumbnailPath = thumbnail ? `${path}/${thumbnail.fileName}` : "";
+            item.thumbnailMime = thumbnail?.mimeType || "";
+            const imageHash = imageFingerprint(collectImageCandidates(item));
+            item.localImageFingerprint = imageHash;
+            await plugin.writeNestedFile({ uri, dirPath: itemFolderPath(item), fileName: "index.json", content: JSON.stringify(folderIndexItem(item)) });
+            syncedIds.add(String(item.id));
+            imageHashes[String(item.id)] = { fingerprint: imageHash, files: localImageFiles };
+            hashes[String(item.id)] = itemFingerprint(folderIndexItem(item));
+            invalidateGamesIndex();
+          }
+        }
+      }
+    } catch (error) { console.warn("Could not finish relinking existing ScreenMark artwork indexes", error); }
+
+    if (plugin.deleteFile && !preserveUnlisted) {
       try {
         const rootFiles = (await plugin.listFiles({ uri }))?.files || [];
         const tree = rootFiles.find(file => file.name === folderTreeName && file.uri);
@@ -1035,20 +1401,28 @@
         }
       } catch (error) { console.warn("Could not check for removed ScreenMark item folders", error); }
     }
-    const liveIds = new Set(payload.items.filter(item => item?.id != null).map(item => String(item.id)));
-    for (const id of Object.keys(hashes)) if (!liveIds.has(id)) delete hashes[id];
-    for (const id of Object.keys(imageHashes)) if (!liveIds.has(id)) delete imageHashes[id];
-    let allHashes = {};
-    try { allHashes = JSON.parse(localStorage.getItem(folderItemHashKey) || "{}"); } catch (_) {}
-    if (!allHashes || typeof allHashes !== "object") allHashes = {};
-    allHashes[uri] = hashes;
-    localStorage.setItem(folderItemHashKey, JSON.stringify(allHashes));
-    let allImageHashes = {};
-    try { allImageHashes = JSON.parse(localStorage.getItem(folderImageHashKey) || "{}"); } catch (_) {}
-    if (!allImageHashes || typeof allImageHashes !== "object") allImageHashes = {};
-    allImageHashes[uri] = imageHashes;
-    localStorage.setItem(folderImageHashKey, JSON.stringify(allImageHashes));
-    if (syncedIds.size === pendingItems.length) {
+    // A title-scoped artwork update only wrote that title's index and image
+    // files. Its intentionally empty hash maps cannot certify (or clean up)
+    // the rest of the library, so leave global hashes and migration markers
+    // to the next full-tree pass.
+    if (!preserveUnlisted && !targetItemOnly) {
+      const liveIds = new Set(payload.items.filter(item => item?.id != null).map(item => String(item.id)));
+      for (const id of Object.keys(hashes)) if (!liveIds.has(id)) delete hashes[id];
+      for (const id of Object.keys(imageHashes)) if (!liveIds.has(id)) delete imageHashes[id];
+    }
+    if (!targetItemOnly) {
+      let allHashes = {};
+      try { allHashes = JSON.parse(localStorage.getItem(folderItemHashKey) || "{}"); } catch (_) {}
+      if (!allHashes || typeof allHashes !== "object") allHashes = {};
+      allHashes[uri] = hashes;
+      localStorage.setItem(folderItemHashKey, JSON.stringify(allHashes));
+      let allImageHashes = {};
+      try { allImageHashes = JSON.parse(localStorage.getItem(folderImageHashKey) || "{}"); } catch (_) {}
+      if (!allImageHashes || typeof allImageHashes !== "object") allImageHashes = {};
+      allImageHashes[uri] = imageHashes;
+      localStorage.setItem(folderImageHashKey, JSON.stringify(allImageHashes));
+    }
+    if (!targetItemOnly && !preserveUnlisted && syncedIds.size === pendingItems.length) {
       try {
         const sourceCounts = {};
         payload.items.filter(item => item?.id).forEach(item => {
@@ -1057,13 +1431,47 @@
         });
         await plugin.writeNestedFile({ uri, dirPath: treePath, fileName: folderLayoutMarker, content: JSON.stringify({ version: 3, movies: payload.items.filter(item => item?.id && item.category !== "series").length, series: payload.items.filter(item => item?.id && item.category === "series").length, sources: sourceCounts }) });
       } catch (error) { console.warn("Could not mark ScreenMark movie and show folders as migrated", error); }
-    } else {
+    } else if (!targetItemOnly && !preserveUnlisted) {
       const missingIds = pendingItems.map(item => String(item.id)).filter(id => !syncedIds.has(id));
       console.warn(`ScreenMark movie/show migration incomplete: ${syncedIds.size}/${pendingItems.length} titles synced; ${missingIds.length} missing (sample: ${missingIds.slice(0, 8).join(", ")})`);
     }
   }
 
-  async function hasCurrentFolderLayout(uri) {
+  // Cache downloads are title-scoped. Mirror just that title's artwork so a
+  // newly cached IndexedDB Blob also survives WebView/IndexedDB eviction in
+  // the user-selected folder. The partial pass must never prune other titles.
+  let folderArtworkQueue = Promise.resolve();
+  const folderArtworkSynced = new Map();
+  function syncFolderArtwork(item) {
+    if (!item?.id || !activeFolderUri) return Promise.resolve({ skipped: true });
+    const uri = activeFolderUri;
+    const task = folderArtworkQueue.catch(() => {}).then(async () => {
+      if (uri !== activeFolderUri) return { skipped: true };
+      const before = `${itemFingerprint(folderIndexItem(item))}|${imageFingerprint(collectImageCandidates(item))}`;
+      const syncKey = `${uri}:${item.id}`;
+      if (folderArtworkSynced.get(syncKey) === before) return { complete: true, cached: true, localImageFiles: item.localImageFiles || [], thumbnailPath: item.thumbnailPath || "" };
+      await syncFolderTree({ items: [item], history: [], preferences: {} }, uri, { preserveUnlisted: true, targetItemOnly: true });
+      const candidates = collectImageCandidates(item), files = item.localImageFiles || [];
+      const complete = files.length >= candidates.length;
+      if (complete) folderArtworkSynced.set(syncKey, `${itemFingerprint(folderIndexItem(item))}|${imageFingerprint(candidates)}`);
+      try { window.dispatchEvent(new CustomEvent("screenmark:folder-artwork-written", { detail: { id: String(item.id) } })); } catch (_) {}
+      return { complete, localImageFiles: files, thumbnailPath: item.thumbnailPath || "" };
+    });
+    folderArtworkQueue = task.catch(() => {});
+    return task;
+  }
+
+  async function repairFolderArtwork(items, onProgress) {
+    const plugin = window.Capacitor?.Plugins?.BackupFolder;
+    const uri = await getFolderUri({ prompt: false });
+    if (!uri || !plugin?.listFiles || !plugin?.readBinaryFile) throw new Error("Choose an available ScreenMark database folder first.");
+    const payload = { items: Array.isArray(items) ? items : [], history: [], preferences: {} };
+    await syncFolderTree(payload, uri, { preserveUnlisted: true, localOnlyArtwork: true, onProgress });
+    invalidateGamesIndex();
+    return { repaired: payload.items.length };
+  }
+
+  async function hasCurrentFolderLayout(uri, items = []) {
     const plugin = window.Capacitor?.Plugins?.BackupFolder;
     if (!uri || !plugin?.listFiles) return true;
     try {
@@ -1071,7 +1479,17 @@
       const tree = rootFiles.find(file => file.name === folderTreeName && file.uri);
       if (!tree) return false;
       const treeFiles = (await plugin.listFiles({ uri: tree.uri }))?.files || [];
-      return treeFiles.some(file => file.name === folderLayoutMarker && file.uri);
+      const layoutReady = treeFiles.some(file => file.name === folderLayoutMarker && file.uri);
+      const mediaGuardReady = treeFiles.some(file => file.name === ".nomedia" && file.uri);
+      const liveIds = new Set((items || []).filter(item => item?.id != null).map(item => itemDirectoryName(item)));
+      if (!liveIds.size) return layoutReady;
+      for (const directory of treeFiles.filter(file => ["movies", "series", "shows", "titles"].includes(file.name) && file.uri)) {
+        for (const row of await listCategoryItemFolders(plugin, directory)) {
+          if (!liveIds.has(row.folder.name) || !(row.files || []).some(file => isArtworkFileName(file.name))) continue;
+          if (!(row.files || []).some(file => file.name === "index.json" && file.uri)) return false;
+        }
+      }
+      return layoutReady && mediaGuardReady;
     } catch (_) { return false; }
   }
 
@@ -1535,7 +1953,7 @@
     // Avoid rewriting a large folder snapshot at every launch when its item set and timestamps already match.
     const folderStamp = new Map((folderData?.items || []).map(item => [String(item.id), Number(item.updatedAt) || 0]));
     const folderBehind = !folderSkipped && (!folderData || folderStamp.size !== data.items.length || (folderData.items || []).some(hasPersistedCast) || data.items.some(item => (Number(item.updatedAt) || 0) > (folderStamp.get(String(item.id)) ?? -1)));
-    if (folderUri && (folderBehind || !(await hasCurrentFolderLayout(folderUri)))) {
+    if (folderUri && (folderBehind || !(await hasCurrentFolderLayout(folderUri, data.items)))) {
       queueFolderDatabaseWrite(data, folderUri).then(() => { folderLastCount = data.items.length; }).catch(error => console.warn("Could not save or migrate the restored database folder", error));
     } else if (folderUri) folderLastCount = data.items.length;
     if (data.items.length >= slimMinItems() && window.SplitAppIDB?.compactDetails) data = { ...data, items: data.items.map(item => item?.cachedDetails && !item.cachedDetails.compact ? { ...item, cachedDetails: window.SplitAppIDB.compactDetails(item.cachedDetails) } : item) };
@@ -1543,7 +1961,7 @@
       return { ...data, loadedFromFolder: Boolean(folderData), folderNeedsPersist };
   }
 
-  let appSaveQueue = Promise.resolve();
+  let appSaveQueue = Promise.resolve(), appSnapshotQueue = Promise.resolve();
   const clone = value => typeof structuredClone === "function" ? structuredClone(value) : JSON.parse(JSON.stringify(value));
   const hasEncryptedStore = () => Boolean(window.Capacitor?.Plugins?.EncryptedStore?.setItem);
 
@@ -1564,8 +1982,14 @@
   function scheduleFolderWrite(getPayload, count, urgent, options = {}) {
     if (!activeFolderUri) return Promise.resolve();
     folderLatest = { getPayload, syncTree: options.syncTree !== false, backup: options.backup !== false };
-    if (urgent || folderDelayMs === 0 || !hasEncryptedStore() || (folderLastCount >= 0 && count < folderLastCount) || folderLastCount < 0) return runFolderWrite();
-    clearTimeout(folderTimer); folderTimer = setTimeout(runFolderWrite, folderDelayMs);
+    const delay = options.background ? Math.max(folderDelayMs, 30000) : folderDelayMs;
+    // Background metadata refreshes already commit each title to IndexedDB and
+    // the encrypted snapshot. Rewriting the selected-folder database for every
+    // title can leave sync appearing stuck at its final count on large SAF
+    // libraries. Keep the latest snapshot queued and coalesce it in the
+    // background, even when the user's foreground folder delay is zero.
+    if (!options.background && (urgent || (delay === 0 && !hasEncryptedStore()) || (folderLastCount >= 0 && count < folderLastCount) || folderLastCount < 0)) return runFolderWrite();
+    clearTimeout(folderTimer); folderTimer = setTimeout(runFolderWrite, delay);
     return Promise.resolve();
   }
   function flushFolderNow() { return folderLatest ? runFolderWrite() : Promise.resolve(); }
@@ -1581,42 +2005,78 @@
   function save(data, scope = { full: true }) {
     data = isRecord(data) ? data : {};
     scope = isRecord(scope) ? scope : { full: true };
-    const items = Array.isArray(data.items) ? data.items.filter(isLibraryItem) : [];
+    const sourceItems = Array.isArray(data.items) ? data.items : [];
+    const fullSave = Boolean(scope.full || !idbHealthy);
+    // Scoped item updates arrive with the exact changed row objects from the
+    // app's id index. Avoid validating/scanning the entire library before
+    // taking this path; full validation remains in place for full snapshots.
+    const items = fullSave ? sourceItems.filter(isLibraryItem) : sourceItems;
     const history = Array.isArray(data.history) ? clone(data.history.filter(isRecord)) : [];
     const preferences = isRecord(data.preferences) ? clone(data.preferences) : {};
     data = { ...data, items, history, preferences };
     if (preferences.folderSyncDelay !== undefined && Number.isFinite(Number(preferences.folderSyncDelay))) folderDelayMs = Math.max(0, Number(preferences.folderSyncDelay)) * 1000;
-    let payload;
-    if (scope.full || !idbHealthy) {
-      payload = { items: Array.isArray(data.items) ? clone(data.items) : [], history, preferences };
+    let payload, trackedItems = [], removedIds = [], detailRefs = [];
+    if (fullSave) {
+      trackedItems = items;
+      const nextIds = new Set(items.map(item => String(item.id)));
+      removedIds = [...itemIds].filter(id => !nextIds.has(id));
+      payload = { items: Array.isArray(data.items) ? clone(data.items) : [], history, preferences, urgent: Boolean(scope.urgent) };
+      detailRefs = trackedItems.filter(item => Object.prototype.hasOwnProperty.call(item, "cachedDetails"));
+      payload.detailsChangedIds = detailRefs.filter(item => itemDetailsRefs.get(String(item.id)) !== item.cachedDetails).map(item => String(item.id));
     } else {
       const wanted = new Set((Array.isArray(scope.ids) ? scope.ids : []).map(String));
-      const changed = Array.isArray(data.changedItems)
-        ? clone(data.changedItems.filter(item => isLibraryItem(item) && wanted.has(String(item.id))))
-        : wanted.size ? clone(items.filter(item => wanted.has(String(item.id)))) : [];
-      const removedIds = (Array.isArray(scope.removed) ? scope.removed : []).map(String);
+      trackedItems = Array.isArray(data.changedItems)
+        ? data.changedItems.filter(item => isLibraryItem(item) && wanted.has(String(item.id)))
+        : wanted.size ? items.filter(item => wanted.has(String(item.id))) : [];
+      const changed = clone(trackedItems);
+      removedIds = (Array.isArray(scope.removed) ? scope.removed : []).map(String);
       const live = items;
-      payload = { scoped: true, changed, removedIds, history, preferences, live, count: Array.isArray(live) ? live.length : 0 };
+      payload = { scoped: true, changed, removedIds, history, preferences, live, count: Array.isArray(live) ? live.length : 0, urgent: Boolean(scope.urgent), backgroundMirror: Boolean(scope.backgroundMirror) };
+      detailRefs = trackedItems.filter(item => Object.prototype.hasOwnProperty.call(item, "cachedDetails"));
+      payload.detailsChangedIds = detailRefs.filter(item => itemDetailsRefs.get(String(item.id)) !== item.cachedDetails).map(item => String(item.id));
     }
     const write = appSaveQueue.then(() => saveSnapshot(payload), () => saveSnapshot(payload));
-    appSaveQueue = write.catch(() => {});
-    return write;
+    const committed = write.then(() => {
+      detailRefs.forEach(item => itemDetailsRefs.set(String(item.id), item.cachedDetails));
+      removedIds.forEach(id => itemDetailsRefs.delete(String(id)));
+    });
+    appSaveQueue = committed.catch(() => {});
+    return committed;
   }
 
-  // Persist a single title directly to IndexedDB for background sync. The
-  // normal save queue also mirrors to native snapshots and folder storage; a
-  // slow snapshot must not hold episode hydration behind the full-library
-  // queue, so callers schedule that mirror separately with the app persist.
+  // Persist a single title to IndexedDB and queue its recovery mirrors without
+  // awaiting those slower stores. Metadata sync can then use the committed
+  // database row as its durable completion boundary.
   async function saveLibraryItemToIDB(item, state = {}) {
     if (!isLibraryItem(item) || !window.SplitAppIDB?.saveSome) throw new Error("IndexedDB is unavailable for this library item.");
-    const stored = activeFolderUri ? portableItem(item) : browserData({ items: [item] }).items[0];
-    await window.SplitAppIDB.saveSome({ changed: [stored], history: state.history, preferences: state.preferences });
+    const data = { items: [item], history: state.history || [], preferences: state.preferences || {} };
+    const save = async () => {
+      const stored = activeFolderUri ? portableItem(item) : browserData({ items: [item] }).items[0];
+      await window.SplitAppIDB.saveSome({ changed: [stored], history: data.history, preferences: data.preferences });
+      writeMirror({ items: [], history: data.history, preferences: data.preferences });
+      const folderWrite = scheduleFolderWrite(() => ({ items: state.liveItems || [item], history: data.history, preferences: data.preferences }), state.itemCount ?? itemIds.size, false, { syncTree: false, backup: false, background: true });
+      const snapshotWrite = appSnapshotQueue.then(async () => {
+        const plugin = window.Capacitor?.Plugins?.EncryptedStore;
+        if (!plugin?.setItem || !plugin?.setMeta) return;
+        const [snapshot] = await writeItemSnapshots([item], plugin, { includeDetails: itemIds.size < SNAPSHOT_FULL_DETAILS_LIMIT });
+        const meta = JSON.stringify({ history: data.history, preferences: data.preferences });
+        if (meta !== lastMetaJson) await plugin.setMeta({ data: meta });
+        if (snapshot) itemSnapshots.set(snapshot[0], snapshot[1]);
+        itemIds.add(String(item.id)); lastMetaJson = meta;
+      });
+      appSnapshotQueue = snapshotWrite.catch(() => {});
+      snapshotWrite.catch(error => console.warn("Could not mirror background metadata refresh yet", error));
+      folderWrite.catch(error => console.warn("Could not mirror background metadata refresh yet", error));
+    };
+    const committed = appSaveQueue.then(save, save);
+    appSaveQueue = committed.catch(() => {});
+    await committed;
   }
 
   let lastMetaJson = "";
   async function saveScoped(payload) {
     const stored = payload.changed.map(item => (activeFolderUri ? portableItem(item) : browserData({ items: [item] }).items[0]));
-    try { await window.SplitAppIDB.saveSome({ changed: stored, removedIds: payload.removedIds, history: payload.history, preferences: payload.preferences }); }
+    try { await window.SplitAppIDB.saveSome({ changed: stored, removedIds: payload.removedIds, detailsChangedIds: payload.detailsChangedIds, history: payload.history, preferences: payload.preferences }); }
     catch (error) { console.warn("IndexedDB save failed; falling back to a full save", error); idbHealthy = false; throw error; }
     writeMirror({ items: [], history: payload.history, preferences: payload.preferences });
     const folderWrite = scheduleFolderWrite(
@@ -1624,14 +2084,14 @@
       // every title here on the UI thread when a single title is deleted.
       () => ({ items: payload.live, history: payload.history, preferences: payload.preferences }),
       payload.count,
-      payload.removedIds.length > 0,
+      payload.urgent || payload.removedIds.length > 0,
       // Destructive changes already use the explicit "Backup before changes"
       // export. Running the daily TAR fingerprint here hashes every title on
       // the UI thread on each deletion and can make the whole app unresponsive.
-      { syncTree: payload.removedIds.length > 0, backup: false }
+      { syncTree: payload.removedIds.length > 0, backup: false, background: payload.backgroundMirror }
     );
-    const plugin = window.Capacitor?.Plugins?.EncryptedStore;
-    try {
+    const writeNativeSnapshots = async () => {
+      const plugin = window.Capacitor?.Plugins?.EncryptedStore;
       if (plugin?.setItem && plugin?.setMeta) {
         const changedSnapshots = await writeItemSnapshots(payload.changed, plugin, { includeDetails: payload.count < SNAPSHOT_FULL_DETAILS_LIMIT });
         await deleteItemSnapshots(payload.removedIds, plugin);
@@ -1641,26 +2101,34 @@
         payload.removedIds.forEach(id => { itemSnapshots.delete(id); itemIds.delete(id); });
         lastMetaJson = meta;
       }
-    } finally {
-      await folderWrite;
+    };
+    // Preserve native snapshot ordering while allowing background metadata
+    // refreshes to finish as soon as their durable IndexedDB write completes.
+    const snapshotWrite = appSnapshotQueue.then(writeNativeSnapshots, writeNativeSnapshots);
+    appSnapshotQueue = snapshotWrite.catch(() => {});
+    if (payload.backgroundMirror) {
+      snapshotWrite.catch(error => recordLog("warning", `Could not mirror the refreshed title to the encrypted snapshot yet: ${error?.message || error}`));
+      folderWrite.catch(error => console.warn("Could not mirror background metadata refresh yet", error));
+      return;
     }
+    try { await snapshotWrite; } finally { await folderWrite; }
   }
 
   async function saveSnapshot(payload) {
     if (payload.scoped) {
       try { await saveScoped(payload); return; }
       catch (_) { /* fall through to a full save below */ }
-      payload = { items: clone(payload.live || []), history: payload.history, preferences: payload.preferences };
+      payload = { items: clone(payload.live || []), history: payload.history, preferences: payload.preferences, detailsChangedIds: payload.detailsChangedIds, urgent: payload.urgent };
     }
     const stored = activeFolderUri ? portableData(payload) : browserData(payload);
     if (idbHealthy) {
-      try { await window.SplitAppIDB.save(stored); }
+      try { await window.SplitAppIDB.save({ ...stored, detailsChangedIds: payload.detailsChangedIds }); }
       catch (error) { console.warn("IndexedDB save failed; using localStorage", error); idbHealthy = false; }
     }
     writeMirror(stored);
-    const folderWrite = scheduleFolderWrite(() => payload, payload.items.length, false);
-    const plugin = window.Capacitor?.Plugins?.EncryptedStore;
-    try {
+    const folderWrite = scheduleFolderWrite(() => payload, payload.items.length, payload.urgent);
+    const writeFullSnapshots = async () => {
+      const plugin = window.Capacitor?.Plugins?.EncryptedStore;
       if (plugin?.setItem && plugin?.setMeta) {
         const nextIds = new Set(payload.items.map(item => String(item.id)));
         const changedSnapshots = await writeItemSnapshots(payload.items, plugin, { includeDetails: payload.items.length < SNAPSHOT_FULL_DETAILS_LIMIT });
@@ -1674,9 +2142,10 @@
         // Unchanged records were already represented in itemSnapshots; retain their compact fingerprints.
         for (const [id, fingerprint] of [...itemSnapshots]) if (!nextIds.has(id)) itemSnapshots.delete(id);
       }
-    } finally {
-      await folderWrite;
-    }
+    };
+    const snapshotWrite = appSnapshotQueue.then(writeFullSnapshots, writeFullSnapshots);
+    appSnapshotQueue = snapshotWrite.catch(() => {});
+    try { await snapshotWrite; } finally { await folderWrite; }
   }
 
   async function chooseFolder(currentData) {
@@ -1739,7 +2208,10 @@
     if (Array.isArray(value)) return value.map(dropBlobUrls);
     if (!value || typeof value !== "object") return value;
     const out = {};
-    for (const [key, child] of Object.entries(value)) { const next = dropBlobUrls(child); if (!(typeof child === "string" && next === "" && child !== "")) out[key] = next; }
+    for (const [key, child] of Object.entries(value)) {
+      if (["localThumbnailData", "localPortraitData", "localLandscapeData", "localImageData", "localImageFiles", "thumbnailPath", "thumbnailMime", "localImageFingerprint"].includes(key)) continue;
+      const next = dropBlobUrls(child); if (!(typeof child === "string" && next === "" && child !== "")) out[key] = next;
+    }
     return out;
   };
   async function backupEntry(item) {
@@ -1748,7 +2220,7 @@
       const loaded = await loadItemImages(item);
       for (const [path, source] of Object.entries(loaded || {})) if (/^data:image\//i.test(source)) transferImages[path] = source;
     } catch (error) { console.warn(`Could not package saved artwork for ${item.title || item.id}`, error); }
-    return dropBlobUrls({ ...portableItem(item, { includeImageData: true }), backupRef: backupRefOf(item), ...(Object.keys(transferImages).length ? { transferImages } : {}) });
+    return { ...portableItem(item, { includeImageData: true }), backupRef: backupRefOf(item), ...(Object.keys(transferImages).length ? { transferImages } : {}) };
   }
   const backupIndex = items => items.map(item => backupRefOf(item));
   async function exportLibrary({ items, history, preferences }, { mode = "ask", onProgress, password = "" } = {}) {
@@ -1806,6 +2278,10 @@
       const CHUNK = 256 * 1024;
       const deviceMemory = Number(typeof navigator !== "undefined" && navigator.deviceMemory) || 4;
       const imageBatchSize = deviceMemory <= 2 ? 2 : 4;
+      const profileImages = {};
+      for (const [field, key] of [["avatar", "screenmark_profile_avatar"], ["cover", "screenmark_profile_cover"]]) {
+        try { const image = localStorage.getItem(key) || ""; if (/^data:image\//i.test(image)) profileImages[field] = image; } catch (_) {}
+      }
       let buffer = `{"app":${JSON.stringify(app.name)},"version":2,"exportedAt":${JSON.stringify(new Date().toISOString())},"index":${JSON.stringify(backupIndex(items))},"items":[`;
       const BATCH_SIZE = 8;
       let first = true;
@@ -1813,7 +2289,8 @@
         const batch = await detailedItems(items.slice(offset, offset + BATCH_SIZE));
         for (let imageOffset = 0; imageOffset < batch.length; imageOffset += imageBatchSize) {
           const entries = await Promise.all(batch.slice(imageOffset, imageOffset + imageBatchSize).map(backupEntry));
-          for (const entry of entries) {
+          const transferEntries = await window.SplitAppRustDataCore?.sanitizeTransferRecords?.(entries) || entries.map(dropBlobUrls);
+          for (const entry of transferEntries) {
             buffer += (first ? "" : ",") + JSON.stringify(entry);
             first = false;
             if (buffer.length >= CHUNK) {
@@ -1832,7 +2309,7 @@
         // transactions or hold the UI thread in a long run of title work.
         await new Promise(resolve => setTimeout(resolve, 0));
       }
-      buffer += `],"history":${JSON.stringify(history || [])},"preferences":${JSON.stringify(preferences || {})}}`;
+      buffer += `],"history":${JSON.stringify(history || [])},"preferences":${JSON.stringify(preferences || {})},"profileImages":${JSON.stringify(profileImages)}}`;
       await write(buffer);
       await finishStream();
       if (sharing) await sharePlugin.shareChunkedFile({ mimeType: "application/octet-stream", title: fileName });
@@ -1931,6 +2408,8 @@
     load,
     save,
     saveLibraryItemToIDB,
+    syncFolderArtwork,
+    repairFolderArtwork,
     chooseFolder,
     loadItemImages,
     cacheEpisodeThumbnails,

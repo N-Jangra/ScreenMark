@@ -30,6 +30,10 @@ local-secrets.js
 *.swp
 *.tmp
 tests/browser/__pycache__/
+rust-data-core/target/
+tools/rust-cache-benchmark/android/.gradle/
+tools/rust-cache-benchmark/android/app/build/
+tools/rust-cache-benchmark/rust-cache/target/
 
 # Release signing (never commit)
 android/keystore.properties

@@ -12,8 +12,8 @@ android {
         applicationId "com.cuemark.screenmark"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 200
-        versionName "0.2.0"
+        versionCode 221
+        versionName "0.2.21"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -54,6 +54,9 @@ dependencies {
     implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
+    // The experimental bulk Rust path uses WebMessageListener ArrayBuffer frames
+    // directly from this app module instead of crossing Capacitor's JSON bridge.
+    implementation "androidx.webkit:webkit:$androidxWebkitVersion"
     implementation "androidx.work:work-runtime:2.9.0"
     // Handles UTF-8 and long TAR paths (PAX) and streams entries without the
     // hand-written header and whole-file buffering previously used here.

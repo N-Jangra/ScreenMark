@@ -21,6 +21,54 @@ NODE_URL = "https://nodejs.org/dist/v20.11.1/node-v20.11.1-linux-x64.tar.xz"
 JDK_URL = "https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.10%2B7/OpenJDK17U-jdk_x64_linux_hotspot_17.0.10_7.tar.gz"
 SDK_TOOLS_URL = "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip"
 
+RUST_DIR = os.path.join(BASE_DIR, "rust-data-core")
+RUST_SO = os.path.join(BASE_DIR, "android", "app", "src", "main", "jniLibs", "arm64-v8a", "libcuemark_data_core.so")
+NDK_VERSION = os.environ.get("ANDROID_NDK_VERSION", "27.2.12479018")
+
+def find_android_sdk_with_ndk():
+    """Return an Android SDK root that contains the pinned NDK, or None."""
+    candidates = [os.environ.get("ANDROID_NDK_HOME"), ]
+    for root in (os.environ.get("ANDROID_HOME"), os.environ.get("ANDROID_SDK_ROOT"), SDK_ROOT, os.path.expanduser("~/Android/Sdk")):
+        if root:
+            candidates.append(os.path.join(root, "ndk", NDK_VERSION))
+    for ndk in candidates:
+        if ndk and os.path.isdir(ndk):
+            # .../<sdk>/ndk/<version> -> sdk root (build-android.sh derives it again from ANDROID_NDK_HOME)
+            return ndk
+    return None
+
+def rust_is_stale():
+    """True when the Rust sources are newer than the packaged arm64 library (or it is missing)."""
+    if not os.path.isdir(RUST_DIR):
+        return False
+    if not os.path.exists(RUST_SO):
+        return True
+    built = os.path.getmtime(RUST_SO)
+    watch = [os.path.join(RUST_DIR, "Cargo.toml"), os.path.join(RUST_DIR, "Cargo.lock")]
+    for folder, _, files in os.walk(os.path.join(RUST_DIR, "src")):
+        watch += [os.path.join(folder, name) for name in files if name.endswith(".rs")]
+    return any(os.path.exists(path) and os.path.getmtime(path) > built for path in watch)
+
+def build_rust(env, mode="auto"):
+    """Rebuild the ARM64 Rust detail cache into jniLibs. mode: auto (only when stale), force, skip."""
+    if mode == "skip" or not os.path.isdir(RUST_DIR):
+        log("Skipping the Rust build; packaging the existing libcuemark_data_core.so.")
+        return
+    if mode == "auto" and not rust_is_stale():
+        log("Rust library is up to date; no rebuild needed.")
+        return
+    ndk = find_android_sdk_with_ndk()
+    if not ndk or not shutil.which("cargo"):
+        message = "Rust build needs cargo, the aarch64-linux-android target and Android NDK " + NDK_VERSION + " (see docs/packaging.md)."
+        if mode == "force":
+            raise RuntimeError(message)
+        log("WARNING: " + message + " Packaging the existing libcuemark_data_core.so instead.")
+        return
+    log("Building the ARM64 Rust data core...")
+    rust_env = dict(env)
+    rust_env["ANDROID_NDK_HOME"] = ndk
+    subprocess.run(["bash", os.path.join(RUST_DIR, "build-android.sh")], check=True, env=rust_env, cwd=BASE_DIR)
+
 def log(msg):
     print(f"==> {msg}", flush=True)
 
@@ -206,7 +254,8 @@ def install_android_sdk(env):
 
 APP_NAME = "ScreenMark"
 
-def build_app(env, version_name="1.0", release=True):
+def build_app(env, version_name="1.0", release=True, rust_mode="auto"):
+    build_rust(env, rust_mode)
     log("Installing Capacitor and setting up wrapper...")
 
     # Run npm install
@@ -264,6 +313,8 @@ def main():
         parser = argparse.ArgumentParser(description="Build ScreenMark APK (signed release into dist/ by default)")
         parser.add_argument("--version", default=None, help="APK version name, e.g. 1.2.3 (default: keep the version in android/app/build.gradle)")
         parser.add_argument("--debug", action="store_true", help="Build a debug APK (dist/<app>-<version>-debug.apk) instead of the signed release APK")
+        parser.add_argument("--rust", action="store_true", help="Always rebuild the ARM64 Rust library before packaging (fails if cargo or the NDK is missing)")
+        parser.add_argument("--skip-rust", action="store_true", help="Never rebuild the Rust library; package the existing jniLibs copy")
         args = parser.parse_args()
 
         if args.version:
@@ -274,7 +325,7 @@ def main():
             args.version = match.group(1) if match else "1.0"
         env = setup_environment()
         install_android_sdk(env)
-        build_app(env, args.version, release=not args.debug)
+        build_app(env, args.version, release=not args.debug, rust_mode="force" if args.rust else "skip" if args.skip_rust else "auto")
         log("Android compilation task finished successfully!")
     except Exception as e:
         log(f"FATAL ERROR during compilation: {e}")

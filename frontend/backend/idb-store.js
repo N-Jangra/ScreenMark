@@ -2,7 +2,7 @@
 // so a save touches only changed games instead of rewriting one huge JSON blob
 // into localStorage (5 MB cap, synchronous, blocks the UI thread).
 (root => {
-  const DB_NAME = "screenmark_library", VERSION = 8;
+  const DB_NAME = "screenmark_library", VERSION = 10;
   let dbPromise = null;
   const known = new Map(); // id -> compact content signature; avoid retaining another copy of each full record
   let knownMeta = null; // JSON snapshot of the small library metadata row
@@ -42,11 +42,19 @@
             if (dateOnly) { const [, y, m, d] = dateOnly.map(Number); return new Date(y, m - 1, d, 23, 59, 59, 999).getTime(); }
             const time = Date.parse(raw); return Number.isFinite(time) ? time : 0;
           };
-          const lastDated = episodes.reduce((last, episode, index) => airTime(episode) > 0 ? index : last, -1);
-          const next = episodes.find(episode => !watched.has(String(episode?.id)));
-          const lastWatched = [...episodes].reverse().find(episode => watched.has(String(episode?.id)));
-          const upcoming = episodes.filter(episode => airTime(episode) > Date.now()).sort((a, b) => airTime(a) - airTime(b))[0];
-          const unannounced = lastDated >= 0 ? episodes.find((episode, index) => index > lastDated && !airTime(episode)) : null;
+          const now = Date.now();
+          let lastDated = -1, next = null, lastWatched = null, upcoming = null, upcomingAt = Infinity;
+          for (let index = 0; index < episodes.length; index++) {
+            const episode = episodes[index], airedAt = airTime(episode);
+            if (airedAt > 0) lastDated = index;
+            if (!next && !watched.has(String(episode?.id))) next = episode;
+            if (watched.has(String(episode?.id))) lastWatched = episode;
+            if (airedAt > now && airedAt < upcomingAt) { upcoming = episode; upcomingAt = airedAt; }
+          }
+          let unannounced = null;
+          for (let index = lastDated + 1; index < episodes.length; index++) {
+            if (!airTime(episodes[index])) { unannounced = episodes[index]; break; }
+          }
           const selected = new Map();
           const add = (episode, marker = "") => {
             if (!episode || episode.id == null) return;
@@ -164,7 +172,20 @@
           fill.onsuccess = () => { const cursor = fill.result; if (!cursor) return; imageRowsOf(cursor.value, String(cursor.value.id)).forEach(row => images.put(row)); cursor.continue(); };
         }
         // Device-local artwork cache: one small Blob per game/artwork kind, read in one fast batch.
-        if (!db.objectStoreNames.contains("thumbs")) db.createObjectStore("thumbs", { keyPath: "key" });
+        const thumbs = db.objectStoreNames.contains("thumbs") ? request.transaction.objectStore("thumbs") : db.createObjectStore("thumbs", { keyPath: "key" });
+        if (!thumbs.indexNames.contains("at")) {
+          thumbs.createIndex("at", "at");
+          const cursorRequest = thumbs.openCursor();
+          cursorRequest.onsuccess = () => { const cursor = cursorRequest.result; if (!cursor) return; const value = cursor.value; if (!Number(value.at)) { value.at = Date.now(); cursor.update(value); } cursor.continue(); };
+        }
+        if (!thumbs.indexNames.contains("sig")) thumbs.createIndex("sig", "sig", { unique: false });
+        // Detail artwork has a separate, byte-bounded cache so list-thumbnail
+        // churn cannot evict every poster, screenshot, and episode still.
+        if (!db.objectStoreNames.contains("detail-art")) {
+          const artwork = db.createObjectStore("detail-art", { keyPath: "key" });
+          artwork.createIndex("itemId", "itemId", { unique: false });
+          artwork.createIndex("at", "at", { unique: false });
+        }
         // Version 5 removes the unused PDF/share cache to reclaim old blobs.
         if (db.objectStoreNames.contains("share-cache")) db.deleteObjectStore("share-cache");
       };
@@ -243,7 +264,7 @@
   }
 
   // Writes only games whose content changed and deletes games that are gone.
-  async function save({ items, history, preferences }) {
+  async function save({ items, history, preferences, detailsChangedIds }) {
     history = normalizeHistory(history);
     preferences = normalizePreferences(preferences);
     const next = new Map(), writes = [];
@@ -257,10 +278,10 @@
     const removed = [...known.keys()].filter(id => !next.has(id));
     const nextMeta = metadataSnapshot(history, preferences);
     if (!writes.length && !removed.length && knownMeta === nextMeta) return;
-    const db = await open(), tx = db.transaction(["items", "meta", "images", "details"], "readwrite"), store = tx.objectStore("items");
+    const db = await open(), tx = db.transaction(["items", "meta", "images", "details", "detail-art"], "readwrite"), store = tx.objectStore("items");
     const pendingSigs = new Map();
-    const written = await putRecords(store, writes, tx, pendingSigs);
-    removed.forEach(id => { store.delete(id); tx.objectStore("details").delete(id); writeImageRows(tx, null, id, pendingSigs); knownSlim.delete(id); });
+    const written = await putRecords(store, writes, tx, pendingSigs, detailsChangedIds);
+    removed.forEach(id => { store.delete(id); tx.objectStore("details").delete(id); writeImageRows(tx, null, id, pendingSigs); deleteDetailArtwork(tx, id); knownSlim.delete(id); });
     if (knownMeta !== nextMeta) tx.objectStore("meta").put({ key: "state", history, preferences });
     await done(tx);
     commitImageSigs(pendingSigs);
@@ -270,8 +291,9 @@
   }
   // Puts records; a compact in-memory copy keeps the stored details (read inside the same transaction). Resolves with the
   // signatures of what was stored.
-  function putRecords(store, records, tx, pendingSigs) {
+  function putRecords(store, records, tx, pendingSigs, detailsChangedIds = null) {
     const detailStore = tx.objectStore("details");
+    const explicitDetails = Array.isArray(detailsChangedIds) ? new Set(detailsChangedIds.map(String)) : null;
     return Promise.all(records.map(item => new Promise((resolve, reject) => {
       const id = String(item.id);
       const finish = (record, details = null) => {
@@ -292,7 +314,11 @@
           if (incoming && !incoming.compact) fullDetails = incoming;
           else if (previous && !previous.compact) fullDetails = previous;
           else if (incoming) fullDetails = incoming;
-          if (fullDetails && !fullDetails.compact) detailStore.put({ id, cachedDetails: fullDetails });
+          const detailsChanged = explicitDetails ? explicitDetails.has(id) : Boolean(incoming && !incoming.compact);
+          // A progress/status update often carries the compact in-memory guide.
+          // Keep the durable full record without re-putting its galleries and
+          // episode data on each scoped title save.
+          if (fullDetails && !fullDetails.compact && (!current || (detailsChanged && incoming && !incoming.compact))) detailStore.put({ id, cachedDetails: fullDetails });
           const record = storedItem(item, fullDetails);
           finish(record, fullDetails);
         };
@@ -303,7 +329,7 @@
   }
 
   // Touches only the given games (plus the small meta record). No scan of the library.
-  async function saveSome({ changed = [], removedIds = [], history, preferences }) {
+  async function saveSome({ changed = [], removedIds = [], detailsChangedIds, history, preferences }) {
     history = normalizeHistory(history);
     preferences = normalizePreferences(preferences);
     const nextMeta = metadataSnapshot(history, preferences);
@@ -317,10 +343,10 @@
     }
     if (!writes.length && !removed.size && knownMeta === nextMeta) return;
     const db = await open();
-    const tx = db.transaction(["items", "meta", "images", "details"], "readwrite"), store = tx.objectStore("items");
+    const tx = db.transaction(["items", "meta", "images", "details", "detail-art"], "readwrite"), store = tx.objectStore("items");
     const pendingSigs = new Map();
-    const written = await putRecords(store, writes, tx, pendingSigs);
-    removed.forEach(id => { store.delete(id); tx.objectStore("details").delete(id); writeImageRows(tx, null, id, pendingSigs); });
+    const written = await putRecords(store, writes, tx, pendingSigs, detailsChangedIds);
+    removed.forEach(id => { store.delete(id); tx.objectStore("details").delete(id); writeImageRows(tx, null, id, pendingSigs); deleteDetailArtwork(tx, id); });
     if (knownMeta !== nextMeta) tx.objectStore("meta").put({ key: "state", history, preferences });
     await done(tx);
     commitImageSigs(pendingSigs);
@@ -331,28 +357,57 @@
   // Full details of one title (the stored copy), for the details page and exports.
   async function getDetails(id) {
     const db = await open();
-    const key = String(id), tx = db.transaction(["items", "details"], "readonly"), finished = done(tx);
-    const [details, record] = await Promise.all([result(tx.objectStore("details").get(key)), result(tx.objectStore("items").get(key))]);
+    const key = String(id), tx = db.transaction("details", "readonly"), finished = done(tx);
+    const details = await result(tx.objectStore("details").get(key));
     await finished;
-    return details?.cachedDetails || (isRecord(record) ? record.listDetails || record.cachedDetails || null : null);
+    if (details?.cachedDetails) return details.cachedDetails;
+    // Legacy inline records are uncommon after migration. Pay for their item
+    // lookup only on a miss instead of issuing an unused second read for every
+    // normal single-title detail load.
+    const fallback = db.transaction("items", "readonly"), fallbackFinished = done(fallback);
+    const record = await result(fallback.objectStore("items").get(key));
+    await fallbackFinished;
+    return isRecord(record) ? record.listDetails || record.cachedDetails || null : null;
   }
   async function getDetailsBatch(ids = []) {
-    const keys = ids.map(id => String(id)), db = await open(), tx = db.transaction(["items", "details"], "readonly"), finished = done(tx);
+    const keys = ids.map(id => String(id));
+    if (!keys.length) return [];
+    const db = await open(), tx = db.transaction(["items", "details"], "readonly"), finished = done(tx);
     const itemStore = tx.objectStore("items"), detailStore = tx.objectStore("details");
-    const rows = await Promise.all(keys.map(key => new Promise((resolve, reject) => {
-      const request = itemStore.get(key);
-      request.onerror = () => reject(request.error);
-      request.onsuccess = () => {
-        const record = request.result;
-        if (!isRecord(record)) { resolve(null); return; }
-        if (!record.detailsStore) { resolve(record.listDetails || record.cachedDetails || null); return; }
-        const detailRequest = detailStore.get(key);
-        detailRequest.onerror = () => reject(detailRequest.error);
-        detailRequest.onsuccess = () => resolve(detailRequest.result?.cachedDetails || record.listDetails || null);
-      };
-    })));
+    // Full records are normally in `details`. Read those together first, then
+    // consult compact item rows only for missing/legacy records. This avoids
+    // issuing an item request followed by a detail request in every success
+    // callback, which serialized callbacks across large benchmark/list batches.
+    const details = await Promise.all(keys.map(key => result(detailStore.get(key))));
+    const missing = [];
+    details.forEach((row, index) => { if (!row?.cachedDetails) missing.push(index); });
+    const fallbackRows = await Promise.all(missing.map(index => result(itemStore.get(keys[index]))));
     await finished;
-    return rows;
+    const fallbackByIndex = new Map(missing.map((index, offset) => [index, fallbackRows[offset]]));
+    return keys.map((_, index) => {
+      const detail = details[index]?.cachedDetails;
+      if (detail) return detail;
+      const record = fallbackByIndex.get(index);
+      if (!isRecord(record)) return null;
+      return record.listDetails || record.cachedDetails || null;
+    });
+  }
+
+  // Isolated detail-store writes used by the selectable device benchmark.
+  // They deliberately avoid item rows so benchmark cleanup cannot touch the
+  // user's library records.
+  async function putDetailsBatch(rows = []) {
+    const db = await open(), tx = db.transaction("details", "readwrite"), store = tx.objectStore("details");
+    const finished = done(tx);
+    rows.forEach(row => { if (row?.id != null && row.value && !row.value.compact) store.put({ id: String(row.id), cachedDetails: row.value }); });
+    await finished;
+  }
+  async function removeDetailsBatch(ids = []) {
+    const db = await open(), tx = db.transaction("details", "readwrite"), store = tx.objectStore("details");
+    const finished = done(tx);
+    ids.forEach(id => store.delete(String(id)));
+    await finished;
+    return ids.length;
   }
   async function getMetaValue(key) {
     const db = await open(), row = await result(db.transaction("meta", "readonly").objectStore("meta").get(String(key)));
@@ -435,12 +490,96 @@
 
   // Thumbnail cache. entries: [[key, sig]] -> returns [[key, blob]] for entries whose stored signature still matches.
   async function getThumbs(entries) {
-    const db = await open();
-    const store = db.transaction("thumbs", "readonly").objectStore("thumbs");
-    const rows = await Promise.all(entries.map(([key]) => result(store.get(key)).catch(() => null)));
+    if (!Array.isArray(entries) || !entries.length) return [];
+    const db = await open(), tx = db.transaction("thumbs", "readonly"), store = tx.objectStore("thumbs"), finished = done(tx), rows = new Array(entries.length);
+    await new Promise((resolve, reject) => {
+      let completed = 0, settled = false;
+      const completeOne = () => { completed++; if (!settled && completed === entries.length) { settled = true; resolve(); } };
+      try { entries.forEach(([key], index) => {
+        let request;
+        try { request = store.get(String(key)); }
+        catch (_) { rows[index] = null; completeOne(); return; }
+        request.onsuccess = () => { rows[index] = request.result || null; completeOne(); };
+        request.onerror = () => { rows[index] = null; completeOne(); };
+      }); } catch (error) { if (!settled) { settled = true; reject(error); } }
+    });
+    await finished;
     const hits = [];
     rows.forEach((row, index) => { if (typeof Blob !== "undefined" && row?.blob instanceof Blob && row.sig === entries[index][1]) hits.push([row.key, row.blob]); });
     return hits;
+  }
+  // Resolve one image independently so visible episode art can appear as soon
+  // as its cache row is ready instead of waiting for a whole season batch.
+  async function getThumb(key, signature) {
+    const db = await open(), tx = db.transaction("thumbs", "readonly"), finished = done(tx);
+    const row = await result(tx.objectStore("thumbs").get(String(key)));
+    await finished;
+    return typeof Blob !== "undefined" && row?.blob instanceof Blob && row.sig === signature ? row.blob : null;
+  }
+  async function getThumbsProgressive(entries, onHit = () => {}) {
+    const db = await open(), tx = db.transaction("thumbs", "readonly"), finished = done(tx), store = tx.objectStore("thumbs"), hits = [];
+    await new Promise((resolve, reject) => {
+      let completed = 0, settled = false;
+      const completeOne = () => { completed++; if (!settled && completed === entries.length) { settled = true; resolve(); } };
+      if (!entries.length) { resolve(); return; }
+      try { entries.forEach(([key, signature]) => {
+        const request = store.get(String(key));
+        request.onerror = () => { if (!settled) { settled = true; reject(request.error); } };
+        request.onsuccess = () => {
+          const row = request.result;
+          if (typeof Blob !== "undefined" && row?.blob instanceof Blob && row.sig === signature) {
+            hits.push([row.key, row.blob]);
+            try { onHit(row.key, row.blob); } catch (_) {}
+          }
+          completeOne();
+        };
+      }); } catch (error) { if (!settled) { settled = true; reject(error); } }
+    });
+    await finished;
+    return hits.length;
+  }
+  async function getThumbsProgressiveUrls(entries, onHit) {
+    if (typeof onHit !== "function" || typeof root.URL?.createObjectURL !== "function") return getThumbsProgressive(entries, onHit);
+    return getThumbsProgressive(entries, (key, blob) => {
+      let url;
+      try { url = root.URL.createObjectURL(blob); }
+      catch (_) { onHit(key, blob, Number(blob?.size) || 0); return; }
+      try { onHit(key, url, Number(blob?.size) || 0); }
+      catch (error) { try { root.URL.revokeObjectURL(url); } catch (_) {} throw error; }
+    });
+  }
+  async function trimThumbs(maxEntries) {
+    const storedLimit = await getMetaValue("thumb-cache-limit");
+    const configured = maxEntries === undefined ? (storedLimit == null ? 12000 : Number(storedLimit)) : Number(maxEntries);
+    const max = Math.max(0, configured || 0);
+    if (!max) return 0;
+    const db = await open(), tx = db.transaction("thumbs", "readwrite"), store = tx.objectStore("thumbs");
+    let count = await result(store.count()), removed = 0;
+    if (count <= max) { await done(tx); return removed; }
+    await new Promise((resolve, reject) => {
+      const request = store.index("at").openCursor();
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => { const cursor = request.result; if (!cursor || count <= max) { resolve(); return; } cursor.delete(); count--; removed++; cursor.continue(); };
+    });
+    await done(tx);
+    return removed;
+  }
+  let thumbTrimTimer = 0;
+  let thumbTrimWork = Promise.resolve();
+  function scheduleThumbTrim() {
+    if (thumbTrimTimer) return;
+    // Cache eviction is housekeeping. Keep it off the sync/write critical path:
+    // scanning the timestamp index after every small image batch can leave the
+    // last visible sync counter waiting long after its write transaction saved.
+    thumbTrimTimer = setTimeout(() => {
+      thumbTrimTimer = 0;
+      thumbTrimWork = thumbTrimWork.then(() => trimThumbs()).catch(() => 0);
+    }, 1000);
+  }
+  async function setThumbLimit(maxEntries) {
+    const value = Math.max(0, Math.floor(Number(maxEntries) || 0));
+    await setMetaValue("thumb-cache-limit", value);
+    return trimThumbs(value);
   }
   async function putThumbs(entries) {
     entries = entries.filter(entry => Array.isArray(entry) && entry.length >= 3 && entry[0] != null && typeof Blob !== "undefined" && entry[2] instanceof Blob);
@@ -448,8 +587,11 @@
     const db = await open();
     const tx = db.transaction("thumbs", "readwrite");
     const store = tx.objectStore("thumbs");
-    entries.forEach(([key, sig, blob]) => store.put({ key, sig, blob }));
-    await done(tx);
+    const finished = done(tx);
+    const at = Date.now();
+    entries.forEach(([key, sig, blob]) => store.put({ key, sig, blob, at }));
+    await finished;
+    scheduleThumbTrim();
   }
   // Which artwork is already cached ([[key, sig]]), so background fill only touches what is missing.
   async function listThumbKeys() {
@@ -477,6 +619,69 @@
     tx.objectStore("thumbs").clear();
     await done(tx);
   }
+  async function getThumbsBySignature(signatures = []) {
+    const keys = [...new Set(signatures.filter(value => typeof value === "string" && value))];
+    if (!keys.length) return [];
+    const db = await open(), store = db.transaction("thumbs", "readonly").objectStore("thumbs");
+    const groups = await Promise.all(keys.map(signature => result(store.index("sig").getAll(signature))));
+    const hits = [];
+    groups.forEach((rows, index) => {
+      const row = rows.filter(value => typeof Blob !== "undefined" && value?.blob instanceof Blob).sort((a, b) => (Number(b.at) || 0) - (Number(a.at) || 0))[0];
+      if (!row) return;
+      hits.push([keys[index], row.blob]);
+    });
+    return hits;
+  }
+  async function getDetailArtwork(entries = []) {
+    if (!entries.length) return [];
+    const db = await open(), store = db.transaction("detail-art", "readonly").objectStore("detail-art");
+    const rows = await Promise.all(entries.map(([key]) => result(store.get(key)).catch(() => null)));
+    const hits = [];
+    rows.forEach((row, index) => {
+      if (typeof Blob !== "undefined" && row?.blob instanceof Blob && row.sig === entries[index][1]) hits.push([row.key, row.blob]);
+    });
+    return hits;
+  }
+  let detailArtworkTrimTimer = 0;
+  let detailArtworkTrimWork = Promise.resolve();
+  function scheduleDetailArtworkTrim() {
+    if (detailArtworkTrimTimer) return;
+    detailArtworkTrimTimer = setTimeout(() => {
+      detailArtworkTrimTimer = 0;
+      detailArtworkTrimWork = detailArtworkTrimWork.then(() => trimDetailArtwork()).catch(() => 0);
+    }, 1000);
+  }
+  async function putDetailArtwork(entries = []) {
+    const valid = entries.filter(row => Array.isArray(row) && row.length >= 4 && row[0] && row[1] && row[2] instanceof Blob && row[2].size <= 8 * 1024 * 1024 && row[3] != null);
+    if (!valid.length) return 0;
+    const db = await open(), tx = db.transaction("detail-art", "readwrite"), store = tx.objectStore("detail-art"), at = Date.now(), finished = done(tx);
+    valid.forEach(([key, sig, blob, itemId]) => store.put({ key: String(key), sig: String(sig), blob, itemId: String(itemId), size: blob.size, at }));
+    await finished;
+    scheduleDetailArtworkTrim();
+    return valid.length;
+  }
+  async function trimDetailArtwork(maxEntries = 4000, maxBytes = 192 * 1024 * 1024) {
+    const entries = Math.max(0, Math.floor(Number(maxEntries) || 0)), bytes = Math.max(0, Math.floor(Number(maxBytes) || 0));
+    const db = await open(), tx = db.transaction("detail-art", "readwrite"), store = tx.objectStore("detail-art"), finished = done(tx);
+    const rows = await result(store.getAll());
+    let used = rows.reduce((sum, row) => sum + (Number(row.size) || Number(row.blob?.size) || 0), 0), count = rows.length, removed = 0;
+    rows.sort((a, b) => (Number(a.at) || 0) - (Number(b.at) || 0));
+    for (const row of rows) {
+      if (count <= entries && used <= bytes) break;
+      store.delete(row.key); count--; used -= Number(row.size) || Number(row.blob?.size) || 0; removed++;
+    }
+    await finished;
+    return removed;
+  }
+  async function clearDetailArtwork() {
+    const db = await open(), tx = db.transaction("detail-art", "readwrite");
+    tx.objectStore("detail-art").clear();
+    await done(tx);
+  }
+  function deleteDetailArtwork(tx, itemId) {
+    const store = tx.objectStore("detail-art"), request = store.index("itemId").getAllKeys(String(itemId));
+    request.onsuccess = () => request.result.forEach(key => store.delete(key));
+  }
   async function getImages(entries) {
     const db = await open(), store = db.transaction("thumbs", "readonly").objectStore("thumbs");
     const rows = await Promise.all(entries.map(([key]) => result(store.get(key)).catch(() => null)));
@@ -502,7 +707,7 @@
     rows.forEach(row => { counts[row.kind] = (counts[row.kind] || 0) + 1; });
     return counts;
   }
-  const core = Object.freeze({ listImages, imageCounts, open, loadAll, findByProvider, save, saveSome, getDetails, getDetailsBatch, getMetaValue, setMetaValue, getRecord, readBatch, migrateDetailsBatch, compactDetails, getThumbs, getImages, putThumbs, listThumbKeys, clearThumbs, deleteThumbs });
+  const core = Object.freeze({ listImages, imageCounts, open, loadAll, findByProvider, save, saveSome, getDetails, getDetailsBatch, putDetailsBatch, removeDetailsBatch, getMetaValue, setMetaValue, getRecord, readBatch, migrateDetailsBatch, compactDetails, getThumb, getThumbs, getThumbsProgressive, getThumbsProgressiveUrls, getThumbsBySignature, getDetailArtwork, putDetailArtwork, trimDetailArtwork, clearDetailArtwork, getImages, putThumbs, listThumbKeys, clearThumbs, deleteThumbs, trimThumbs, setThumbLimit });
   root.SplitAppIDBCore = core;
   if (typeof window === "undefined") return; // inside the data worker: expose the core only
 
@@ -513,6 +718,39 @@
   let worker = null, nextId = 1, usable = typeof Worker === "function" && root.location?.protocol !== "file:";
   const pending = new Map();
   let fallbackReady = Promise.resolve(), fallbackPrimed = false;
+  function createProgressPacer(onProgress) {
+    const queue = [], waiters = [];
+    let scheduled = false, epoch = 0, fallbackTimer = 0;
+    const visible = () => root.document?.visibilityState === "visible" && typeof root.requestAnimationFrame === "function";
+    const settle = () => { if (queue.length || scheduled) return; while (waiters.length) waiters.shift()(); };
+    const flush = token => {
+      if (token !== epoch) return;
+      scheduled = false;
+      clearTimeout(fallbackTimer); fallbackTimer = 0;
+      let sent = 0;
+      while (queue.length && (!visible() || sent < 16)) {
+        const [key, value, size] = queue.shift();
+        try { onProgress?.(key, value, size); } catch (_) {}
+        sent++;
+      }
+      if (queue.length) schedule(); else settle();
+    };
+    const schedule = () => {
+      if (scheduled) return;
+      scheduled = true;
+      const token = ++epoch;
+      if (visible()) {
+        root.requestAnimationFrame(() => flush(token));
+        // A foreground transition can suspend animation frames; don't strand
+        // the durable IndexedDB operation if that happens mid-batch.
+        fallbackTimer = setTimeout(() => flush(token), 120);
+      } else flush(token);
+    };
+    return {
+      push(key, value, size) { queue.push([key, value, size]); schedule(); },
+      flush() { return queue.length || scheduled ? new Promise(resolve => waiters.push(resolve)) : Promise.resolve(); }
+    };
+  }
   function primeFallback() {
     if (fallbackPrimed) return Promise.resolve(null);
     // Keep failure recovery safe for large libraries too: priming only needs
@@ -520,11 +758,20 @@
     // on the WebView thread after a worker failure.
     return core.loadAll({ slim: true, slimMin: 1 }).then(data => { fallbackPrimed = true; return data; });
   }
-  function queueFallback(op, args) {
+  function queueFallback(op, args, onProgress = null) {
+    const progressiveOp = op === "getThumbsProgressive" || op === "getThumbsProgressiveUrls";
+    const pacer = progressiveOp && onProgress ? createProgressPacer(onProgress) : null;
     const run = fallbackReady.catch(() => {}).then(async () => {
       if (op === "loadAll") return core.loadAll(...args);
-      await primeFallback();
-      return core[op](...args);
+      // Thumbnail reads don't consult the library diff map. Priming every
+      // saved title first made cached episode art wait for an unrelated full
+      // library scan when Web Workers are unavailable.
+      if (op !== "getThumbsProgressive") await primeFallback();
+      const value = progressiveOp
+        ? await core[op](...args, pacer ? (key, value, size) => pacer.push(key, value, size) : onProgress)
+        : await core[op](...args);
+      if (pacer) await pacer.flush();
+      return value;
     });
     // Keep the queue usable after a transient failure; the caller still receives
     // the rejection, while the next operation retries initialization in order.
@@ -548,7 +795,12 @@
       await primeFallback();
       for (const job of jobs) {
         try {
-          const value = await core[job.op](...job.args);
+          const progressiveOp = job.op === "getThumbsProgressive" || job.op === "getThumbsProgressiveUrls";
+          const pacer = progressiveOp && job.onProgress ? createProgressPacer(job.onProgress) : null;
+          const value = progressiveOp
+            ? await core[job.op](...job.args, pacer ? (key, value, size) => pacer.push(key, value, size) : job.onProgress)
+            : await core[job.op](...job.args);
+          if (pacer) await pacer.flush();
           job.resolve(value);
         } catch (fallbackError) {
           job.reject(fallbackError || error);
@@ -564,21 +816,70 @@
     if (worker) return worker;
     try {
       worker = new Worker("backend/data-worker.js");
-      worker.onmessage = event => {
-        const { id, ok, result, error } = event.data || {};
-        const job = pending.get(id); if (!job) return;
+      const finishJob = (id, job, message) => {
         pending.delete(id);
         clearTimeout(job.timer);
-        if (ok) job.resolve(result); else job.reject(new Error(error || "Data worker failed"));
+        clearTimeout(job.progressFallbackTimer);
+        job.progressEpoch = (job.progressEpoch || 0) + 1;
+        if (message.ok) job.resolve(message.result);
+        else job.reject(new Error(message.error || "Data worker failed"));
+      };
+      const scheduleProgressDrain = (id, job) => {
+        if (job.progressScheduled) return;
+        const flush = () => {
+          if (job.progressEpoch !== epoch) return;
+          job.progressScheduled = false;
+          clearTimeout(job.progressFallbackTimer);
+          let sent = 0;
+          while (job.progressQueue.length && sent < 16) {
+            const progress = job.progressQueue.shift();
+            try { job.onProgress?.(progress.key, progress.url ?? progress.blob, progress.size); } catch (_) {}
+            sent++;
+          }
+          if (job.progressQueue.length) scheduleProgressDrain(id, job);
+          else if (job.finalMessage) finishJob(id, job, job.finalMessage);
+        };
+        const epoch = job.progressEpoch = (job.progressEpoch || 0) + 1;
+        if (root.document?.visibilityState === "visible" && typeof root.requestAnimationFrame === "function") {
+          job.progressScheduled = true;
+          root.requestAnimationFrame(flush);
+          // A WebView can suspend animation frames during a foreground change.
+          // Keep the IndexedDB job and its callers from waiting indefinitely.
+          job.progressFallbackTimer = setTimeout(flush, 120);
+        } else {
+          // Background pages should finish promptly; there is no visible frame
+          // to pace, so deliver the queued hits without animation-frame waits.
+          while (job.progressQueue.length) {
+            const progress = job.progressQueue.shift();
+            try { job.onProgress?.(progress.key, progress.blob); } catch (_) {}
+          }
+          if (job.finalMessage) finishJob(id, job, job.finalMessage);
+        }
+      };
+      worker.onmessage = event => {
+        const { id, ok, result, error, progress } = event.data || {};
+        const job = pending.get(id); if (!job) return;
+        if (progress) {
+          (job.progressQueue ||= []).push(progress);
+          scheduleProgressDrain(id, job);
+          return;
+        }
+        if (job.progressQueue?.length || job.progressScheduled) {
+          job.finalMessage = event.data;
+          if (!job.progressScheduled) scheduleProgressDrain(id, job);
+          return;
+        }
+        finishJob(id, job, event.data);
       };
       worker.onerror = () => failWorker(new Error("Database worker stopped; retry the operation."));
       worker.onmessageerror = () => failWorker(new Error("Database worker returned unreadable data; retry the operation."));
     } catch (_) { usable = false; worker = null; }
     return worker;
   }
-  function call(op, ...args) {
+  function call(op, ...args) { return callWithProgress(op, args, null); }
+  function callWithProgress(op, args, onProgress) {
     const target = ensureWorker();
-    if (!target) return queueFallback(op, args);
+    if (!target) return queueFallback(op, args, onProgress);
     return new Promise((resolve, reject) => {
       const id = nextId++;
       const timeoutMs = op === "migrateDetailsBatch" ? 120000 : 30000;
@@ -587,7 +888,7 @@
         // A wedged worker must not leave later calls waiting behind it.
         failWorker(new Error("Database worker timed out; retry the operation."));
       }, timeoutMs);
-      pending.set(id, { resolve, reject, timer, op, args });
+      pending.set(id, { resolve, reject, timer, op, args, onProgress });
       try { target.postMessage({ id, op, args }); }
       catch (error) { pending.delete(id); clearTimeout(timer); reject(error); }
     });
@@ -604,7 +905,14 @@
     },
     loadAll: options => call("loadAll", options),
     getDetails: id => call("getDetails", id),
-    getDetailsBatch: ids => call("getDetailsBatch", ids),
+    // Read full-record batches in the page context. Real-device A/B testing
+    // found that returning a large object graph from the worker incurred a
+    // costly structured-clone on the UI thread; direct asynchronous IDB
+    // requests were faster and produced smaller animation-frame gaps. Keep
+    // single-record reads and other database work in the worker.
+    getDetailsBatch: ids => core.getDetailsBatch(ids),
+    putDetailsBatch: rows => call("putDetailsBatch", rows),
+    removeDetailsBatch: ids => call("removeDetailsBatch", ids),
     getMetaValue: key => call("getMetaValue", key),
     setMetaValue: (key, value) => call("setMetaValue", key, value),
     compactDetails: (details, item) => core.compactDetails(details, item),
@@ -614,11 +922,21 @@
     save: data => call("save", data),
     saveSome: data => call("saveSome", data),
     getThumbs: entries => call("getThumbs", entries),
+    getThumb: (key, signature) => call("getThumb", key, signature),
+    getThumbsProgressive: (entries, onHit) => callWithProgress("getThumbsProgressive", [entries], onHit),
+    getThumbsProgressiveUrls: (entries, onHit) => callWithProgress("getThumbsProgressiveUrls", [entries], onHit),
+    getThumbsBySignature: signatures => call("getThumbsBySignature", signatures),
+    getDetailArtwork: entries => call("getDetailArtwork", entries),
+    putDetailArtwork: entries => call("putDetailArtwork", entries),
+    trimDetailArtwork: (maxEntries, maxBytes) => call("trimDetailArtwork", maxEntries, maxBytes),
+    clearDetailArtwork: () => call("clearDetailArtwork"),
     getImages: entries => call("getImages", entries),
     putThumbs: entries => call("putThumbs", entries),
     listThumbKeys: () => call("listThumbKeys"),
     clearThumbs: () => call("clearThumbs"),
     deleteThumbs: keys => call("deleteThumbs", keys),
+    trimThumbs: max => call("trimThumbs", max),
+    setThumbLimit: max => call("setThumbLimit", max),
     listImages: (itemId, kind) => call("listImages", itemId, kind),
     imageCounts: itemId => call("imageCounts", itemId)
   });

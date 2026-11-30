@@ -51,6 +51,48 @@ function renderLoadingRef(kind, refItem = null) {
   });
 }
 
+test("lazy season lookup keeps original cached section indexes after empty sections are filtered", () => {
+  const window = {
+    SplitAppDates: { text: value => String(value ?? "") },
+    SplitAppLibrary: { annotateEpisodes() {}, isUpcoming: () => false, episodeInfo: () => ({ eps: [], watched: new Set(), done: 0, total: 0 }) }
+  };
+  const contextVm = vm.createContext({ window, URL, Promise, Map, Set, Object, Array, String, Number, Math, Date, RegExp, Error, JSON, encodeURIComponent });
+  vm.runInContext(metadataSource, contextVm, { filename: "metadata.js" });
+  vm.runInContext(pageSource, contextVm, { filename: "details.js" });
+  const item = { id: "show", title: "Show", category: "series", status: "Playing", watchedEpisodeIds: [] };
+  const sections = [
+    { kind: "carousel", title: "empty", items: [] },
+    { kind: "carousel", title: "Poster", items: [{ title: "art" }] },
+    { kind: "ratings", title: "Ratings", items: [] },
+    { kind: "episodes", title: "Episodes", items: [{ id: "s1e1", season: 1, number: 1, title: "Pilot" }] }
+  ];
+  item.cachedDetails = { sections };
+  const esc = value => String(value ?? "").replace(/[&<>\"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '\"': "&quot;", "'": "&#39;" })[char]);
+  const base = {
+    detailPreview: null, items: [item], itemById: id => id === item.id ? item : null,
+    detailItemId: item.id, detailReturnPage: "series-watchlist", detailData: item.cachedDetails,
+    detailLoading: false, detailError: "", detailEditMode: false, category: () => ({ unit: "episodes", step: 1 }),
+    labelCategory: key => key, prefs: {}, roles: { queued: "Backlog", active: "Playing", hold: "On Hold", dropped: "Dropped", done: "Completed" }, esc
+  };
+  const full = window.SplitAppPages.details(base);
+  assert.match(full, /data-season-panel="1" data-season-section="3"/);
+  const lazy = window.SplitAppPages.details({ ...base, detailSeasonOnly: true, detailSeason: "1", detailSeasonSection: "3" });
+  assert.match(lazy, /data-season-panel="1" data-season-section="3"/);
+  assert.match(lazy, /<li class="episode-row[\s\S]*?Pilot/);
+});
+
+test("episode ratings render the active layout and keep the alternate layout deferred", () => {
+  assert.match(pageSource, /const activeHorizontal = layout === "horizontal" \? horizontal : ""/);
+  assert.match(pageSource, /const activeVertical = layout === "vertical" \? vertical : ""/);
+  assert.match(pageSource, /<template data-ratings-layout-template="\$\{alternateLayout\}">\$\{alternateMarkup\}<\/template>/);
+  const appSource = fs.readFileSync(path.join(__dirname, "../frontend/app.js"), "utf8");
+  assert.match(appSource, /function activateRatingsLayout\(rating, layout, automatic = false\)/);
+  assert.match(appSource, /const panelKey = layout === "horizontal" \? "h" : layout === "vertical" \? "v" : ""/);
+  assert.match(appSource, /panel\.append\(template\.content\.cloneNode\(true\)\)/);
+  assert.match(appSource, /if \(activateRatingsLayout\(grid, next, false\)\) grid\.dataset\.layoutMode = "manual"/);
+  assert.match(appSource, /panel\.querySelectorAll\("\.ep-ratings-v\[data-ratings-lazy\]"\)\.forEach\(observeRatingsChunks\)/);
+});
+
 test("cold series details show the episode skeleton in an active Episodes tab", () => {
   const html = renderLoadingDetails("series");
   assert.match(html, /aria-selected="true"[^>]*data-detail-tab="episodes"/);
@@ -63,8 +105,42 @@ test("cold movie placeholders stay in their corresponding Overview, Details and 
   const html = renderLoadingDetails("movie");
   assert.match(html, /aria-selected="true"[^>]*data-detail-tab="overview"/);
   assert.match(html, /data-detail-panel="overview"[^>]*>[\s\S]*?<h3>Synopsis<\/h3>/);
-  assert.match(html, /data-detail-panel="details" hidden>[\s\S]*?<h3>Production details<\/h3>/);
-  assert.match(html, /data-detail-panel="media" hidden>[\s\S]*?<h3>Images<\/h3>/);
+  assert.match(html, /data-detail-panel="details" hidden><\/div>/);
+  assert.match(html, /data-detail-panel="media" hidden><\/div>/);
+  const details = renderLoadingDetails("movie", "details");
+  assert.match(details, /data-detail-panel="details"[^>]*>[\s\S]*?<h3>Production details<\/h3>/);
+  const media = renderLoadingDetails("movie", "media");
+  assert.match(media, /data-detail-panel="media"[^>]*>[\s\S]*?<h3>Images<\/h3>/);
+});
+
+test("series Details builds only the selected tab's content", () => {
+  const html = renderLoadingDetails("series", "episodes");
+  assert.match(html, /data-detail-panel="episodes"[^>]*>[\s\S]*?<h3>Episodes<\/h3>/);
+  assert.match(html, /data-detail-panel="overview" hidden><\/div>/);
+  assert.match(html, /data-detail-panel="cast" hidden><\/div>/);
+});
+
+test("inactive Details tabs do not serialize large gallery images into the active tab", () => {
+  const largeImage = `data:image/webp;base64,${"A".repeat(50000)}`;
+  const sections = [
+    { kind: "gallery", title: "Posters", items: [{ title: "Poster", image: largeImage }] },
+    { kind: "episodes", title: "Episodes", items: [{ id: "ep1", season: 1, number: 1, title: "Pilot" }] }
+  ];
+  const episodes = renderLoadedDetails("series", { castOnline: false, detailTab: "episodes", sections });
+  assert.doesNotMatch(episodes, /A{100}/);
+  assert.match(episodes, /data-detail-panel="overview" hidden><\/div>/);
+  const overview = renderLoadedDetails("series", { castOnline: false, detailTab: "overview", sections });
+  assert.match(overview, /A{100}/);
+});
+
+test("detail tab switching rerenders the selected content while retaining scroll and focus", () => {
+  const app = fs.readFileSync(path.join(__dirname, "../frontend/app.js"), "utf8");
+  const start = app.indexOf('const tabButton = eventClosest(event, "[data-detail-tab]")');
+  const end = app.indexOf("return;", start);
+  const handler = app.slice(start, end);
+  assert.match(handler, /const scrollTop = window\.scrollY;\s*render\(\);/);
+  assert.match(handler, /activeTab\?\.focus\(\{ preventScroll: true \}\)/);
+  assert.match(handler, /window\.scrollTo\(0, scrollTop\)/);
 });
 
 test("cast profile loading uses its portrait and credits layout with an accessible status", () => {
@@ -129,19 +205,93 @@ test("detail renderer can validate blob URLs against the active session artwork 
   assert.match(context, /isLocalImageUrlAvailable: localImageUrlAvailable/);
 });
 
-function renderLoadedDetails(categoryKey, { castOnline, sections = [] }) {
-  const window = { SplitAppDates: { text: value => String(value ?? "") }, SplitAppLibrary: { episodeInfo: () => null } };
+function renderLoadedDetails(categoryKey, { castOnline, sections = [], metadataMode = "", detailTab = "cast", detailSeason = "", detailEpisodeStart = 0, detailEpisodeLimit = 24, localImageData = {}, onImageCalls = null, episodeInfo = () => null }) {
+  const imageCalls = [];
+  const window = { SplitAppDates: { text: value => String(value ?? "") }, SplitAppLibrary: { episodeInfo },
+    SplitAppImageMarkup: (item, source, alt, fallback, className, episode, owner, localOnly, scope) => { imageCalls.push({ source, scope, owner }); return /^https?:/i.test(source)
+      ? `<img data-deferred-image data-local-fetch-scope="${scope || ""}" data-lazy-src="${source}"${episode?.id != null ? ` data-local-episode-id="${episode.id}"` : ""} alt="${alt}">`
+      : `<img src="${source}" alt="${alt}">` } };
   const contextVm = vm.createContext({ window, URL, Promise, Map, Set, Object, Array, String, Number, Math, Date, RegExp, Error, JSON, encodeURIComponent });
   vm.runInContext(metadataSource, contextVm, { filename: "metadata.js" });
   vm.runInContext(pageSource, contextVm, { filename: "details.js" });
-  const item = { id: "i1", title: "Saved title", category: categoryKey, metadataSource: "tvmaze", providerId: "1", status: "Backlog", progress: 0, goal: 0, watchedEpisodeIds: [] };
+  const item = { id: "i1", title: "Saved title", category: categoryKey, metadataSource: "tvmaze", providerId: "1", status: "Backlog", progress: 0, goal: 0, watchedEpisodeIds: [], localImageData };
   const esc = value => String(value ?? "").replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
-  return window.SplitAppPages.details({
+  const html = window.SplitAppPages.details({
     detailPreview: null, items: [item], detailItemId: item.id, detailReturnPage: "series", detailData: { title: item.title, sections, fields: [], facts: {} },
     detailLoading: false, detailError: "", detailEditMode: false, category: () => ({ statuses: ["Backlog", "Completed"], unit: "episodes" }), labelCategory: key => key,
-    prefs: {}, roles: { queued: "Backlog", active: "Playing", hold: "On Hold", dropped: "Dropped", done: "Completed" }, esc, detailCastOnline: castOnline, detailTab: "cast", detailStackSize: 0
+    prefs: { metadataMode }, roles: { queued: "Backlog", active: "Playing", hold: "On Hold", dropped: "Dropped", done: "Completed" }, esc, detailCastOnline: castOnline, detailTab, detailSeason, detailEpisodeStart, detailEpisodeLimit, detailStackSize: 0
   });
+  onImageCalls?.(imageCalls);
+  return html;
 }
+
+test("offline title Overview and Episodes render local artwork only", () => {
+  const remote = "https://images.example/still.jpg";
+  let imageCalls = [];
+  const overview = renderLoadedDetails("series", { castOnline: false, metadataMode: "offline", detailTab: "overview", onImageCalls: calls => { imageCalls = calls; }, sections: [
+    { kind: "gallery", title: "Screenshots", items: [{ title: "Saved still", image: remote }] }
+  ], localImageData: { "cachedDetails.sections.0.items.0.image": "blob:cached-still" } });
+  assert.match(overview, /data-detail-image-src="blob:cached-still"/);
+  assert.doesNotMatch(overview, /images\.example\/still\.jpg/);
+  assert.ok(imageCalls.some(call => call.scope === "details" && call.owner?.id === "i1"), "gallery artwork retains its local title owner");
+  assert.match(fs.readFileSync(path.join(__dirname, "../frontend/app.js"), "utf8"), /nativeAndroid \|\| localOnly \|\| localFetchScope/);
+
+  const offlineGallery = renderLoadedDetails("series", { castOnline: false, metadataMode: "offline", detailTab: "overview", sections: [
+    { kind: "gallery", title: "Screenshots", items: [{ title: "Folder-only still", image: remote }] }
+  ] });
+  assert.match(offlineGallery, /data-local-fetch-scope="details" data-lazy-src="https:\/\/images\.example\/still\.jpg"/);
+  assert.doesNotMatch(offlineGallery, /<img[^>]+\ssrc="https:\/\/images\.example\/still\.jpg"/);
+
+  const episodes = renderLoadedDetails("series", { castOnline: false, metadataMode: "offline", detailTab: "episodes", sections: [
+    { kind: "episodes", items: [{ id: "ep1", season: 1, number: 1, title: "Pilot", image: remote }] }
+  ] });
+  assert.match(episodes, /data-local-fetch-scope="details" data-lazy-src="https:\/\/images\.example\/still\.jpg"/);
+  assert.doesNotMatch(episodes, /<img[^>]+\ssrc="https:\/\/images\.example\/still\.jpg"/);
+});
+
+test("large episode guides render season totals and watched counts from grouped rows", () => {
+  const items = Array.from({ length: 1200 }, (_, index) => ({
+    id: `ep-${index + 1}`, season: Math.floor(index / 100) + 1, number: (index % 100) + 1,
+    title: `Episode ${index + 1}`, airdate: `2020-01-${String((index % 28) + 1).padStart(2, "0")}`
+  }));
+  const html = renderLoadedDetails("series", {
+    castOnline: false, detailTab: "episodes",
+    sections: [{ kind: "episodes", title: "Episode guide", items }]
+  });
+  assert.match(html, /Season 1/);
+  assert.match(html, /Season 12/);
+  assert.match(html, /data-season-pill="1"/);
+  assert.match(html, /data-season-pill="12"/);
+  assert.match(html, /data-season-panel="1"/);
+  assert.match(html, /data-season-panel="12"/);
+  assert.match(html, /data-season-panel="2" data-season-section="0" hidden><template data-lazy-season><\/template>/);
+  assert.doesNotMatch(html, /S2·E1 — Episode 101/, "collapsed seasons should not build episode rows until opened");
+  assert.equal((html.match(/class="episode-row/g) || []).length, 24, "initial rendering should format a bounded chunk from the selected season");
+  assert.match(html, /data-season-more="1" data-season-section="0" data-season-offset="24" data-season-total="100"/);
+  const opened = renderLoadedDetails("series", {
+    castOnline: false, detailTab: "episodes", detailSeason: "2", detailEpisodeStart: 24,
+    sections: [{ kind: "episodes", title: "Episode guide", items }]
+  });
+  assert.match(opened, /S2·E25 — Episode 125/);
+  assert.doesNotMatch(opened, /S1·E1 — Episode 1/);
+  assert.equal((opened.match(/class="episode-row/g) || []).length, 24, "each follow-up render should format only the requested chunk");
+});
+
+test("continue tracking renders a small episode window around the next episode", () => {
+  const eps = Array.from({ length: 1200 }, (_, index) => ({ id: `ep-${index + 1}`, season: 1, number: index + 1, title: `Episode ${index + 1}` }));
+  const focus = 600;
+  const html = renderLoadedDetails("series", {
+    castOnline: false,
+    detailTab: "overview",
+    episodeInfo: () => ({ eps, watched: new Set(), next: eps[focus], mark: () => "" }),
+    sections: [{ kind: "episodes", title: "Episode guide", items: eps }]
+  });
+  const trackingRail = html.match(/<div class="tracking-episode-rail"[\s\S]*?<\/div><\/section>/)?.[0] || "";
+  assert.equal((trackingRail.match(/class="tracking-episode-card/g) || []).length, 8, "the always-visible rail stays bounded for long series");
+  assert.match(trackingRail, /Episode 599/);
+  assert.match(trackingRail, /Episode 606/);
+  assert.doesNotMatch(trackingRail, /Episode 1<\/small>/, "the rail does not render the entire season history");
+});
 
 test("Cast & Crew tab is a lazy placeholder while online and hidden while offline; cast is never needed in saved data", () => {
   const online = renderLoadedDetails("series", { castOnline: true });
@@ -199,4 +349,24 @@ test("ScreenMark exports use title terminology and serialize one export at a tim
   assert.doesNotMatch(app, /Exported \$\{items\.length\} games\./);
   assert.match(app, /async function exportNames\(format\)[\s\S]*?if \(exportRunning\)[\s\S]*?exportNamesBody/);
   assert.match(app, /async function exportList\(options = \{\}\)[\s\S]*?if \(exportRunning\)[\s\S]*?exportListBody/);
+});
+
+test("detail swipe tab selection advances one visible tab and stops at either end", () => {
+  const window = { SplitAppPages: {} };
+  const context = vm.createContext({ window, URL, Promise, Map, Set, Object, Array, String, Number, Math, Date, RegExp, Error, JSON, encodeURIComponent });
+  vm.runInContext(pageSource, context, { filename: "details.js" });
+  const next = window.SplitAppPages.adjacentDetailTab;
+  const tabs = ["overview", "episodes", "ratings", "cast"];
+  assert.equal(next(tabs, "episodes", 1), "ratings");
+  assert.equal(next(tabs, "episodes", -1), "overview");
+  assert.equal(next(tabs, "cast", 1), null);
+  assert.equal(next(tabs, "overview", -1), null);
+  assert.equal(next(tabs, "missing", 1), null);
+});
+
+test("mobile detail swipes respect nested horizontal scrollers before switching tabs", () => {
+  const app = fs.readFileSync(path.join(__dirname, "../frontend/app.js"), "utf8");
+  assert.match(app, /\$\("#page-content"\)\.addEventListener\("touchstart", event => \{[\s\S]*?capture: true, passive: true/);
+  assert.match(app, /rowCanScroll\(swipe, dx\)/);
+  assert.match(app, /adjacentDetailTab\(keys, current, dx < 0 \? 1 : -1\)/);
 });

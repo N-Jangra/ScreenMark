@@ -1,6 +1,26 @@
-# ScreenMark 0.2.0
+# ScreenMark 0.2.7
 
 ScreenMark is a local-first tracker for **movies and TV series**. It runs as a browser single-page app and as a Capacitor Android app, with an iOS-style interface that adapts from phones to tablets and desktops, and keeps its library in an app-specific storage namespace.
+
+## Android screenshots
+
+Captured from the original Android app (`com.cuemark.screenmark`). Device status and gesture bars are cropped from the images.
+
+| Home / Shows | Movies |
+|---|---|
+| ![ScreenMark Shows watchlist](example/home.png) | ![ScreenMark Movies watchlist](example/movies.png) |
+
+| Discover | Profile |
+|---|---|
+| ![ScreenMark Discover](example/discover.png) | ![ScreenMark Profile](example/profile.png) |
+
+| Statistics (Profile → Stats) |
+|---|
+| ![ScreenMark Statistics](example/statistics.png) |
+
+| Quick setup |
+|---|
+| ![ScreenMark Quick setup](example/quick-setup.png) |
 
 ## What it does
 
@@ -17,10 +37,10 @@ ScreenMark is a local-first tracker for **movies and TV series**. It runs as a b
 - Without a search query, Discover shows suggestion shelves without repeating a catalog title across categories.
 - Pull-to-refresh is available on Discover, Show and Movie watchlists, with content moving below the sticky controls during the drag. Android's native edge stretch is disabled so the fixed bottom bar stays in place. Watchlist status changes animate nearby cards into their new positions.
 - Appearance includes System, Light, Dark and AMOLED themes, a gold Default accent, and custom colors applied throughout Shows, Movies, Details, Watchlists, Profile, Discover, Settings and shared navigation. Title, movie, episode, cast and character details use theme-aware text, surfaces, artwork fades and controls. Bottom navigation offers icon highlight, underline, filled pill and minimal styles, three label layouts, and expanded per-page icon choices. Long Settings option sheets scroll within the screen and follow the selected motion style.
-- Source-backed Details pages: season and episode guides, cast and crew, ratings, screenshots and provider links; AniList anime episode guides use the AniList-to-MyAnimeList ID with Tenrai data and a title-matched TVmaze fallback. AniList, Jikan and Kitsu anime entries use ScreenMark detail layouts, including in-app episode, cast/person and character pages where the source provides those records. Shared Links pills appear on title, episode and cast/person pages. Episode tracking updates Timeline activity, blocks tracking before air time and shows when a series is caught up.
+- Source-backed Details pages: season and episode guides, cast and crew, ratings, screenshots and provider links; AniList anime episode guides use the AniList-to-MyAnimeList ID with Tenrai data and a title-matched TVmaze fallback. AniList, Jikan and Kitsu anime entries use ScreenMark detail layouts, including in-app episode, cast/person and character pages where the source provides those records. Shared Links pills appear on title, episode and cast/person pages. Episode tracking updates Statistics activity, blocks tracking before air time and shows when a series is caught up.
 - Detail navigation keeps a stack across related title, episode, cast, character and person pages. Back returns to the previous detail page before leaving for the original library or collection.
 - Details status choices follow episode progress: series offer Watchlist and Completed before tracking starts, then In Progress, On Hold, Dropped and Completed; movies offer Watchlist, Dropped and Completed. Unfinished series move to On Hold after 7 inactive days and Dropped after 30 days. Details supports a where-to-watch URL and a rewatch counter.
-- Profile includes an **Add manually** action beside the profile identity, an edit badge on the avatar that opens **Edit profile** (profile photo and background cover chosen from your library posters/backdrops, your own photo, or none, with random/newest picks and change schedules), plus separate series time, episodes watched, movie time and movies watched cards. Statistics provides a Shows / Movies overview with watch-time, progress, genre, release decade and collection charts, and a Timeline grouped by day.
+- Profile includes an **Add manually** action beside the profile identity, an edit badge on the avatar that opens **Edit profile** (profile photo and background cover chosen from your library posters/backdrops, your own photo, or none, with random/newest picks and change schedules), plus separate series time, episodes watched, movie time and movies watched cards. Statistics provides a Shows / Movies overview with watch-time, progress, genre, release decade and collection charts, and an Activity view grouped by day.
 - Lightweight motion controls for reduced motion and speed, Slide/Fade/Zoom page transitions, Slide/Fade/Scale sheets, Shrink/Fade tap feedback, Smooth/Snappy/Spring progress, and Shimmer/Soft pulse/Static loading placeholders. Detail skeletons reserve space only for missing sections; each section uses one subtle sweep, with the shimmer preference on by default for new installs. Motion Off, reduced-motion preferences and low-resource Android settings disable decorative animation and blur while keeping ordinary scrolling native.
 - Watchlist and Upcoming artwork uses shared remote/local image handling, including local thumbnail cache reads, image proxy routing and placeholder fallback across list, poster and card views.
 - Startup keeps the opening animation visible through its complete playback, waits until the initial library restore is ready, then holds the finished mark for 500 ms before revealing app data. Reduced-motion settings use the static mark. **Settings → Animations → Opening animation** offers four launch animations (Episode stack, Stack draw, Fan flip, Card deal) on a live stage with a logo-size slider, a show-app-name toggle, Test boot and Save; animations play as muted video with a still poster while loading.
@@ -54,9 +74,11 @@ The app lists them under **Settings → Metadata Sources**. TMDB, TheTVDB and OM
 - [Documentation index](docs/README.md) — guides and technical references.
 - [App walkthrough](docs/app-walkthrough.md) — navigation, pages and settings.
 - [Metadata sources](docs/metadata.md) — providers, API keys and fetching behavior.
-- [Storage](docs/storage.md) — library persistence, image cache and backups.
+- [Storage](docs/storage.md) — IndexedDB, local artwork, bounded native cache and backups.
+- [Rust data core](rust-data-core/README.md) — native cache design, limits and build commands.
+- [Performance and benchmark report](docs/phase1-decision.md) — measured JavaScript/IndexedDB and Rust read/write timings, device-flow timings and the current 100 ms target status.
 - [Data schema](docs/db-schema.md) and [file layout](docs/file-schema.md).
-- [Release notes](CHANGELOG.md) — current 0.2.0 changes and earlier release notes.
+- [Release notes](CHANGELOG.md) — current 0.2.7 review build notes and earlier release notes.
 - The sibling Kotlin Android test app and its device load-test results are documented in `../ScreenMark-kot/KOTLIN-PORT-REPORT.md`.
 - [Frontend module map](frontend/README.md).
 
@@ -83,4 +105,6 @@ Run `npm test` for the Node test suite. It exercises the local static-file/CORS/
 
 ## Release build
 
-`python3 compile_apk.py` builds a signed release APK into `dist/screenmark-<version>-release.apk` (signed when `android/keystore.properties` exists). Use `--version 0.1.3` to set the version or `--debug` for a debug APK next to the script. Without `--version` it keeps the version in `android/app/build.gradle`.
+`python3 compile_apk.py` builds a signed release APK into `dist/screenmark-<version>-release.apk` (signed when `android/keystore.properties` exists). Use `--version 0.2.7` to set the version or `--debug` for a debug APK next to the script. Without `--version` it keeps the version in `android/app/build.gradle`.
+
+The current 0.2.7 review APK is available at `dist/screenmark-0.2.7-release.apk`.

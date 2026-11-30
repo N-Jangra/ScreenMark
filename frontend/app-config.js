@@ -36,5 +36,5 @@ window.APP_CONFIG = {
       "statuses": ["Watchlist", "In Progress", "On Hold", "Dropped", "Completed"]
     }
   ],
-  "version": "0.2.0"
+  "version": "0.2.2"
 };

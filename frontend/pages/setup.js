@@ -44,34 +44,11 @@
     if (!rows.length && errors.length) throw errors[0];
     return rows;
   }
-  function withLibraryStatus(rows, items, fallbackCategory = "") {
-    const byProvider = new Set(), byTitle = new Map();
-    const normalize = value => String(value || "").normalize("NFKC").toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-    const yearOf = value => String(value || "").match(/\b(?:19|20)\d{2}\b/)?.[0] || "";
-    for (const item of items || []) {
-      if (!item?.title) continue;
-      const category = item.category || "", sourceIds = { ...(item.sourceIds || {}) };
-      const source = item.metadataSource || item.source;
-      if (source && item.providerId != null && item.providerId !== "") sourceIds[source] = item.providerId;
-      for (const [key, id] of Object.entries(sourceIds)) if (id != null && id !== "") byProvider.add(`${key}\u0000${category}\u0000${String(id)}`);
-      const title = normalize(item.title);
-      if (!title) continue;
-      const key = `${category}\u0000${title}`, matches = byTitle.get(key) || [];
-      matches.push(item); byTitle.set(key, matches);
-    }
-    return (rows || []).map(row => {
-      const category = row.category || fallbackCategory, source = row.source || row.metadataSource || "";
-      const providerMatch = source && row.providerId != null && row.providerId !== "" && byProvider.has(`${source}\u0000${category}\u0000${String(row.providerId)}`);
-      const matches = byTitle.get(`${category}\u0000${normalize(row.title)}`) || [], year = yearOf(row.year);
-      const titleMatch = year ? matches.some(item => yearOf(item.year) === year) || (matches.length === 1 && !yearOf(matches[0].year)) : matches.length === 1;
-      return { ...row, inLibrary: Boolean(providerMatch || titleMatch) };
-    });
-  }
-  const tile = (row, index, selected, locked, esc) => `<button type="button" class="setup-tile${selected && !row.inLibrary ? " selected" : ""}${row.inLibrary ? " is-in-library" : ""}"${row.inLibrary ? " disabled aria-disabled=\"true\"" : ` data-setup-toggle="${index}" aria-pressed="${selected}"`}${locked ? ' data-setup-locked="true"' : ""} aria-label="${esc(row.title)}${row.year ? ` (${esc(String(row.year).slice(0, 4))})` : ""}${row.inLibrary ? ", already in library" : ""}${locked ? ", already selected in another step" : ""}"><span class="setup-poster">${row.image ? `<img src="${esc(row.image)}" alt="" loading="lazy" decoding="async" onerror="this.remove()">` : `<span class="setup-noimg">${esc(row.title)}</span>`}</span><span class="setup-tile-title">${esc(row.title)}</span>${row.inLibrary ? '<span class="setup-library-indicator" aria-label="Already in library">✓ In library</span>' : ""}<span class="setup-mark" aria-hidden="true"></span></button>`;
+  const tile = (row, index, selected, locked, esc) => `<button type="button" class="setup-tile${selected ? " selected" : ""}" data-setup-toggle="${index}" aria-pressed="${selected}"${locked ? ' data-setup-locked="true"' : ""} aria-label="${esc(row.title)}${row.year ? ` (${esc(String(row.year).slice(0, 4))})` : ""}${locked ? ", already selected in another step" : ""}"><span class="setup-poster">${row.image ? `<img src="${esc(row.image)}" alt="" loading="lazy" decoding="async" onerror="this.remove()">` : `<span class="setup-noimg">${esc(row.title)}</span>`}</span><span class="setup-tile-title">${esc(row.title)}</span><span class="setup-mark" aria-hidden="true"></span></button>`;
   function grid(state, esc) {
     if (state.loading && !state.rows.length) return `<p class="setup-wait" role="status" aria-live="polite"><i data-lucide="loader-circle" aria-hidden="true"></i><span>Please wait while the sources load data…</span></p><div class="setup-grid" aria-busy="true">${Array.from({ length: 9 }, () => `<span class="setup-tile setup-skeleton"></span>`).join("")}</div>`;
     if (state.error) return `<p class="setup-message">${esc(state.error)}</p>`;
-    if (!state.rows.length) return `<p class="setup-message">${state.query ? "No matches found." : state.mode ? "No titles in your library yet." : "No suggestions available right now. Try searching instead."}</p>`;
+    if (!state.rows.length) return `<p class="setup-message">${state.query ? "No matches found." : state.mode ? "No titles in your library yet." : `Search for a title, or <a href="#discover">browse Discover</a>.`}</p>`;
     const selected = new Set(state.selected.keys()), priorPicks = [], priorKeys = new Set();
     state.picks?.forEach((pick, index) => { if (index !== state.step) pick.forEach((row, key) => { priorPicks.push(row); priorKeys.add(key); }); });
     return `${state.loading ? '<p class="setup-wait setup-wait-more" role="status" aria-live="polite"><i data-lucide="loader-circle" aria-hidden="true"></i><span>More matches are loading…</span></p>' : ""}${state.query ? "" : `<h3 class="setup-shelf">${esc(stepsFor(state)[state.step].shelf)}</h3>`}<div class="setup-grid"${state.loading ? ' aria-busy="true"' : ""}>${state.rows.map((row, index) => { const key = `${row.source}:${row.providerId}`, matchedEarlier = priorKeys.has(key) || priorPicks.some(pick => samePick(row, pick)); return tile(row, index, selected.has(key) || matchedEarlier, matchedEarlier, esc); }).join("")}</div>`;
@@ -85,5 +62,5 @@
     const { setup: state, esc } = context, all = stepsFor(state), step = all[state.step];
     return `<section class="setup-page"><header class="setup-header"><button type="button" class="setup-back" data-setup-back aria-label="Back" ${state.step === 0 ? "hidden" : ""}><i data-lucide="chevron-left" aria-hidden="true"></i></button><span class="setup-step">${state.mode ? "Favorites" : `Step ${state.step + 1} of ${all.length}`}</span><button type="button" class="setup-later" data-setup-skip>Later</button><h1>${esc(step.title)}</h1><p>${esc(step.subtitle)}</p></header><label class="setup-search"><i data-lucide="search" aria-hidden="true"></i><input type="search" data-setup-search value="${esc(state.query)}" placeholder="Search ${step.category === "movie" ? "movies" : "shows"}" autocomplete="off" aria-label="Search"></label><div id="setup-grid">${grid(state, esc)}</div><footer class="setup-footer"><button type="button" class="setup-next" data-setup-next>${esc(footerLabel(state))}</button></footer></section>`;
   };
-  window.SplitAppSetup = { steps: STEPS, stepsFor, grid, footerLabel, resolveStatus, withLibraryStatus, mergeSearchResults, searchIncrementally, samePick };
+  window.SplitAppSetup = { steps: STEPS, stepsFor, grid, footerLabel, resolveStatus, mergeSearchResults, searchIncrementally, samePick };
 })();

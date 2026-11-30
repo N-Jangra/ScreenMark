@@ -63,8 +63,9 @@ test("the image viewer offers rotate, download, copy, share and close in both de
 test("Change cover lists on-device copies and works offline", () => {
   const app = read("frontend/app.js");
   assert.match(app, /function coverCandidates\(item, local = \{\}\)/);
-  assert.match(app, /return navigator\.onLine \? rows : rows\.filter\(row => row\.src !== row\.url\)/);
-  assert.match(app, /No saved pictures yet\. Open this title once online/);
+  assert.match(app, /if \(src && src !== url\) rows\.push\(\{ url, src \}\)/);
+  assert.match(app, /No saved image copy is linked to this title yet/);
+  assert.match(app, /if \(src && src !== url\) rows\.push\(\{ url, src \}\)/);
   assert.match(read("frontend/styles/ui-polish.css"), /\.cover-picker-grid\{display:flex;flex-wrap:wrap/);
 });
 
@@ -77,11 +78,11 @@ test("detail tags have no box and profile fact pills share one style", () => {
   assert.match(read("frontend/pages/details.js"), /class="detail-section detail-tags-section"><h3>Tags/);
 });
 
-test("the sync page offers Clear updated, Clear failed and Clear all", () => {
+test("the sync page offers Clear done, Clear failed and Clear all", () => {
   const window = loadPages(["frontend/pages/sync.js"]);
   const entries = [{ id: "a", title: "A", status: "done" }, { id: "b", title: "B", status: "checked" }, { id: "c", title: "C", status: "failed", error: "x" }];
   const html = window.SplitAppPages.sync({ metadataSyncState: { entries }, metadataSyncCounts: { changed: 1, unchanged: 1, failed: 1, skipped: 0, remaining: 0 }, itemById: () => null, esc, setupDownloads: [] });
-  assert.match(html, /data-metadata-sync-action="clear-updated"[^>]*>Clear updated \(2\)/);
+  assert.match(html, /data-metadata-sync-action="clear-done"[^>]*>Clear done \(2\)/);
   assert.match(html, /data-metadata-sync-action="clear-failed"[^>]*>Clear failed \(1\)/);
   assert.match(html, /data-metadata-sync-action="clear"[^>]*>Clear all/);
   const clean = window.SplitAppPages.sync({ metadataSyncState: { entries: [entries[0]] }, metadataSyncCounts: { changed: 1, unchanged: 0, failed: 0, skipped: 0, remaining: 0 }, itemById: () => null, esc, setupDownloads: [] });

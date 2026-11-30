@@ -1,0 +1,5 @@
+android/.gradle/
+android/.gradle-home/
+android/build/
+android/app/build/
+rust-cache/target/

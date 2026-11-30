@@ -104,17 +104,17 @@
     return request;
   };
   const jikanEpisodes = async (animeId, settings) => {
-    const rows = [];
-    for (let page = 1; ; page++) {
+    const cap = 1200, maxPages = 12, rows = [];
+    for (let page = 1; page <= maxPages && rows.length < cap; page++) {
       let response;
       try { response = await jikanGet(`https://api.jikan.moe/v4/anime/${animeId}/episodes?page=${page}`, settings); }
       catch (_) { break; }
       const pageRows = Array.isArray(response?.data) ? response.data : [];
       if (!pageRows.length) break;
-      rows.push(...pageRows);
+      rows.push(...pageRows.slice(0, cap - rows.length));
       if (!response?.pagination?.has_next_page) break;
     }
-    return rows;
+    return rows.slice(0, cap);
   };
   const animeEpisodeGuide = async (media, title, settings) => {
     const malId = Number(media?.idMal);
@@ -558,9 +558,10 @@
     tvdb: async (item, s) => {
       const kind = item.category === "movie" ? "movies" : "series";
       const seriesId = encode(item.providerId);
-      // `short=true` omits artwork, cast and trailers. Ask for the full record and its
-      // episode records so TVDB series can use the same checklist as other providers.
-      const d = (await controller.tvdbGet(`/${kind}/${seriesId}/extended${kind === "series" ? "?meta=episodes" : ""}`, s)).data || {};
+      // Movie library sync only needs core facts; the full artwork/cast record can
+      // load when the user opens details. Series still need their episode guide.
+      const query = kind === "series" ? "?meta=episodes" : s.background ? "?short=true" : "";
+      const d = (await controller.tvdbGet(`/${kind}/${seriesId}/extended${query}`, s)).data || {};
       let rawEpisodes = kind === "series" && Array.isArray(d.episodes) ? d.episodes : [];
       if (kind === "series" && !rawEpisodes.length) {
         const pages = [];
@@ -672,7 +673,7 @@
       });
       // The page's structured data lists only a handful of actors (no roles) and no artwork: add the full cast, characters,
       // crew and images from the catalogue that shares this IMDb id. The IMDb overview, rating and guide stay as they are.
-      try {
+      if (!s.background) try {
         const match = await imdbCounterpart(id, item.category, s);
         if (match) {
           const alt = await loaders[match.source]({ ...item, metadataSource: match.source, providerId: match.id }, { ...s, background: false });

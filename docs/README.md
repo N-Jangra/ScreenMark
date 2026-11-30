@@ -1,14 +1,17 @@
 # ScreenMark documentation
 
-These guides describe ScreenMark 0.2.0: a local-first movie and TV-series tracker with source-separated discovery, title and episode details, progress history, resumable detail and episode-artwork sync, lazy artwork, section-specific loading placeholders, adaptive low-resource motion and Android storage.
+These guides describe the current ScreenMark source tree. Recent fixes and documentation updates are consolidated under 0.2.1 in the [changelog](../CHANGELOG.md).
 
 - [App walkthrough](app-walkthrough.md) — current pages, status behavior and main settings.
 - [Metadata sources](metadata.md) — provider coverage, API keys and source behavior.
 - [Data schema](db-schema.md) — stored library, history, and preferences.
 - [Storage](storage.md) — browser mirror and Android encrypted storage.
+- [Packaging](packaging.md) — step-by-step APK build, including the Rust library.
+- [Rust data core](../rust-data-core/README.md) — bounded native cache, ABI fallback and build/test commands.
+- [Performance and benchmark report](phase1-decision.md) — Phase 0–6 measurement evidence, cache and bridge decisions, latest production-record results, and acceptance status.
 - [File layout](file-schema.md) — this app's source tree.
 - [Requirements](requirements.md) — development and Android build requirements.
 - [Test suite](../tests/README.md) — automated server, metadata-provider, IndexedDB and detail-placeholder renderer coverage (`npm test`).
-- [Changelog](../CHANGELOG.md) — current 0.1.12 changes and earlier release notes.
+- [Changelog](../CHANGELOG.md) — changes consolidated under 0.2.1 and earlier release notes.
 
 Start with the [README](../README.md) for setup and project overview. The README links back to this index and the main user and technical guides.

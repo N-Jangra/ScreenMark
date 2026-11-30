@@ -38,6 +38,7 @@
   <script defer src="lucide.min.js"></script>
   <script defer src="app-config.js"></script>
   <script defer src="backend/idb-store.js"></script>
+  <script defer src="backend/rust-data-core.js"></script>
   <script defer src="backend/app.js"></script>
   <script defer src="backend/features/metadata.js"></script>
   <script defer src="backend/features/sources.js"></script>
@@ -51,7 +52,6 @@
   <script defer src="pages/discover.js"></script>
   <script defer src="pages/details.js"></script>
   <script defer src="pages/add.js"></script>
-  <script defer src="pages/timeline.js"></script>
   <script defer src="pages/statistics.js"></script>
   <script defer src="pages/insights.js"></script>
   <script defer src="pages/profile.js"></script>
@@ -66,12 +66,11 @@
   <div id="boot-splash" role="status" aria-label="Loading ScreenMark"><div class="boot-inner"><img src="icons/episode-stack-intro.jpg" alt=""></div></div>
   <script>
     (function () {
-      var mult = 1, reducedMotion = false, savedPrefs = {};
-      try {
-        savedPrefs = (JSON.parse(localStorage.getItem("splitapp_screenmark_v1") || "{}").preferences) || {};
-        reducedMotion = Boolean(savedPrefs.reduceMotion) || savedPrefs.animationSpeed === "off" || Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
-        mult = reducedMotion ? 0 : ({ fast: .7, normal: 1, slow: 1.2 }[savedPrefs.animationSpeed] || 1);
-      } catch (e) {}
+      // Keep the pre-app path independent of the saved library payload. When
+      // IndexedDB is unavailable the localStorage mirror can contain every
+      // title and parsing it here delays both the splash timer and first paint.
+      var reducedMotion = Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
+      var mult = reducedMotion ? 0 : 1;
       var splash = document.getElementById("boot-splash"), image = splash.querySelector("img");
       // Opening animation + layout chosen in Settings > Animations > Opening animation (mirrored to their own localStorage keys).
       var SPLASH = { a: "icons/episode-stack-intro.gif", b: "splash/stack-draw.gif", c: "splash/fan-flip.gif", d: "splash/card-deal.gif" }, SPLASH_MS = { a: 3430, b: 4000, c: 4000, d: 4000 }, style = "a", showName = false, k = 1;

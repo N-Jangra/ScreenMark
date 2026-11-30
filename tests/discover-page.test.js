@@ -10,6 +10,27 @@ const source = fs.readFileSync(path.join(__dirname, "../frontend/pages/discover.
 const indexHtml = fs.readFileSync(path.join(__dirname, "../frontend/index.html"), "utf8");
 const appSource = fs.readFileSync(path.join(__dirname, "../frontend/app.js"), "utf8");
 const discoverCss = fs.readFileSync(path.join(__dirname, "../frontend/styles/demo-pages.css"), "utf8");
+
+test("Discover suggestions persist for the current day and are scoped by source and category", () => {
+  assert.match(appSource, /discoverSuggestionsStorageKey = `\$\{config\.key\}_discover_suggestions_v1`/);
+  assert.match(appSource, /cached\?\.key === key && cached\.day === new Date\(\)\.toDateString\(\)/);
+  assert.match(appSource, /\$\{sourceKey\}\|\$\{category\}\|\$\{new Date\(\)\.toDateString\(\)\}\|\$\{keyState\}/);
+  assert.match(appSource, /else \{ suggestionsCache = null; await loadDiscoverSuggestions\(true\); \}/);
+  assert.match(appSource, /localStorage\.setItem\(discoverSuggestionsStorageKey, JSON\.stringify\(\{ key: cacheKey, day: new Date\(\)\.toDateString\(\), sections \}\)\)/);
+});
+
+test("returning from Discover details preserves the query and cached result list", () => {
+  assert.match(appSource, /returningToDiscover = previousPage === "details" && nextPage === "discover" && detailReturnPage === "discover"/);
+  assert.match(appSource, /page !== "discover" && !\(page === "details" && detailReturnPage === "discover"\) && !returningToDiscover\) \{ discoverSource = ""; discoverQuery = ""; discoverRequestId\+\+; discoverCache = null; \}/);
+  assert.match(appSource, /next !== "discover" && !\(next === "details" && detailReturnPage === "discover"\)/);
+  assert.match(appSource, /discoverCache && discoverCache\.source === discoverSource && discoverCache\.query === discoverQuery && discoverCache\.category === currentDiscoverCategory\(\)\) paintDiscoverResults/);
+});
+
+test("Discover category swipe requires a deliberate horizontal gesture and preserves rail scrolling", () => {
+  assert.match(appSource, /const swipeThreshold = swipe\.discover \? 150 : 56/);
+  assert.match(appSource, /const directionRatio = swipe\.discover \? 2\.8 : 1\.35/);
+  assert.match(appSource, /if \(\(swipe\.stats \|\| swipe\.discover\) && rowCanScroll\(swipe, dx\)\) return/);
+});
 const window = {};
 vm.runInNewContext(source, vm.createContext({ window, String, Array, Number, Object }));
 
