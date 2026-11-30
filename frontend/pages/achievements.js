@@ -2,42 +2,42 @@
 (() => {
   window.SplitAppPages = window.SplitAppPages || {};
   const BADGES = [
-    ["first-title", "Opening credits", "Start a watchlist with a story worth following.", m => m.titles, "titles", [[1, "Pilot", 50], [10, "Season regular", 100], [50, "Showrunner", 250]]],
+    ["first-title", "Opening credits", "Start a watchlist with a story worth following.", m => m.titles, "titles", [[1, "Pilot", 50], [10, "Season regular", 100], [30, "Showrunner", 250]]],
     ["movie-fan-5", "Movie night", "Make every screening count.", m => m.moviesDone, "movies", [[1, "Matinee", 50], [5, "Double feature", 125], [25, "Festival pass", 250]]],
     ["series-fan-5", "Season regular", "Keep watching through the finale.", m => m.seriesDone, "series", [[1, "New episode", 50], [5, "Binge watcher", 125], [25, "Complete run", 250]]],
-    ["episode-25", "Episode explorer", "Every episode moves the story forward.", m => m.episodes, "episodes", [[25, "First season", 75], [100, "Binge mode", 175], [500, "TV historian", 300]]],
+    ["episode-25", "Episode explorer", "Every episode moves the story forward.", m => m.episodes, "episodes", [[25, "First season", 75], [100, "Binge mode", 175], [250, "TV historian", 300]]],
     ["favorite-five", "Personal canon", "Save the stories you would watch again.", m => m.favorites, "favorites", [[1, "First pick", 50], [5, "Curator", 125], [25, "Hall of fame", 250]]],
-    ["movie-reel", "Movie archive", "Build a collection for every kind of movie night.", m => m.movies, "movies collected", [[1, "First screening", 50], [10, "Double-digit cinema", 125], [50, "Personal archive", 275]]],
-    ["series-shelf", "Series shelf", "Save shows you want to follow from pilot to finale.", m => m.series, "series collected", [[1, "Pilot picked", 50], [10, "Seasoned viewer", 125], [50, "Show library", 275]]],
-    ["season-finale", "Season finale", "Finish every episode in a season.", m => m.seasonsDone, "seasons completed", [[1, "Final episode", 75], [5, "Season closer", 175], [25, "Finale legend", 325]]],
-    ["genre-passport", "Genre passport", "Travel through very different kinds of stories.", m => m.genres, "genres", [[3, "Curious viewer", 50], [8, "Story traveller", 125], [15, "Genre explorer", 275]]],
-    ["source-sampler", "Source sampler", "Discover titles from different catalogues.", m => m.sources, "catalogue sources", [[2, "Two channels", 50], [4, "Source scout", 125], [8, "Wide receiver", 275]]],
-    ["year-hopper", "Time traveller", "Watch stories from across the decades.", m => m.years, "release years", [[3, "Across time", 50], [8, "Decade hopper", 125], [15, "Time traveller", 275]]],
-    ["art-collector", "Frame collector", "Build a watchlist with cover art to match.", m => m.art, "titles with artwork", [[1, "First frame", 50], [10, "Gallery wall", 125], [50, "Art house", 275]]],
-    ["binge-master", "Binge master", "Keep going, one episode at a time.", m => m.episodes, "episodes watched", [[1000, "Long weekend", 75], [2000, "Binge master", 175], [3000, "Television titan", 325]]],
+    ["movie-reel", "Movie archive", "Build a collection for every kind of movie night.", m => m.movies, "movies collected", [[1, "First screening", 50], [10, "Double-digit cinema", 125], [30, "Personal archive", 275]]],
+    ["series-shelf", "Series shelf", "Save shows you want to follow from pilot to finale.", m => m.series, "series collected", [[1, "Pilot picked", 50], [10, "Seasoned viewer", 125], [30, "Show library", 275]]],
+    ["season-finale", "Season finale", "Finish every episode in a season.", m => m.seasonsDone, "seasons completed", [[1, "Final episode", 75], [5, "Season closer", 175], [15, "Finale legend", 325]]],
+    ["genre-passport", "Genre passport", "Travel through very different kinds of stories.", m => m.genres, "genres", [[3, "Curious viewer", 50], [6, "Story traveller", 125], [12, "Genre explorer", 275]]],
+    ["source-sampler", "Source sampler", "Discover titles from different catalogues.", m => m.sources, "catalogue sources", [[2, "Two channels", 50], [3, "Source scout", 125], [5, "Wide receiver", 275]]],
+    ["year-hopper", "Time traveller", "Watch stories from across the decades.", m => m.years, "release years", [[3, "Across time", 50], [6, "Decade hopper", 125], [12, "Time traveller", 275]]],
+    ["art-collector", "Frame collector", "Build a watchlist with cover art to match.", m => m.art, "titles with artwork", [[1, "First frame", 50], [10, "Gallery wall", 125], [30, "Art house", 275]]],
+    ["binge-master", "Binge master", "Keep going, one episode at a time.", m => m.episodes, "episodes watched", [[100, "Long weekend", 75], [300, "Binge master", 175], [750, "Television titan", 325]]],
     ["loved-finished", "Loved and finished", "Finish the stories you marked as favourites.", m => m.favoriteDone, "favourites finished", [[1, "Worth the watch", 75], [5, "Heart of gold", 175], [20, "Cherished classics", 300]]],
     ["series-starter", "Series starter", "Start watching more than one show.", m => m.seriesStarted, "series started", [[1, "Episode one", 50], [10, "Many shows deep", 125], [25, "Watch-everything", 275]]],
-    ["marathon-run", "Marathon run", "Go deep on a single series.", m => m.longestSeries, "episodes in one series", [[10, "Hooked", 75], [50, "Long runner", 175], [150, "Saga survivor", 325]]],
+    ["marathon-run", "Marathon run", "Go deep on a single series.", m => m.longestSeries, "episodes in one series", [[10, "Hooked", 75], [30, "Long runner", 175], [75, "Saga survivor", 325]]],
     ["double-feature", "Double life", "Balance movies and series in one library.", m => Math.min(m.movies, m.series), "of each kind", [[1, "Both worlds", 50], [5, "Balanced diet", 125], [20, "Screen all-rounder", 275]]],
     ["new-release", "Fresh premiere", "Keep up with recent releases.", m => m.recent, "recent titles", [[1, "Just out", 50], [5, "Trend watcher", 125], [20, "Premiere regular", 275]]],
     ["classic-collector", "Classic collector", "Preserve the older favourites.", m => m.classics, "pre-2000 titles", [[1, "Golden age", 50], [5, "Classic taste", 125], [20, "Film historian", 275]]],
     ["decade-diver", "Decade diver", "Spread your library across decades.", m => m.decades, "decades", [[2, "Two eras", 50], [4, "Era hopper", 125], [6, "Every decade", 275]]],
-    ["grand-library", "Grand library", "Build a watchlist that never runs dry.", m => m.titles, "titles saved", [[50, "Packed queue", 100], [150, "Media vault", 200], [400, "Endless catalogue", 350]]],
-    ["show-closer", "Show closer", "Finish whole series, start to end.", m => m.seriesDone, "series completed", [[10, "Season sealer", 100], [30, "Series survivor", 200], [75, "Finale veteran", 350]]],
-    ["cinema-buff", "Cinema buff", "Make a habit of finishing movies.", m => m.moviesDone, "movies watched", [[50, "Regular", 100], [150, "Cinephile", 200], [400, "Projectionist", 350]]],
+    ["grand-library", "Grand library", "Build a watchlist that never runs dry.", m => m.titles, "titles saved", [[25, "Packed queue", 100], [60, "Media vault", 200], [150, "Endless catalogue", 350]]],
+    ["show-closer", "Show closer", "Finish whole series, start to end.", m => m.seriesDone, "series completed", [[3, "Season sealer", 100], [10, "Series survivor", 200], [25, "Finale veteran", 350]]],
+    ["cinema-buff", "Cinema buff", "Make a habit of finishing movies.", m => m.moviesDone, "movies watched", [[10, "Regular", 100], [30, "Cinephile", 200], [100, "Projectionist", 350]]],
     ["completionist", "Completionist", "Finish a big share of your library.", m => m.titles >= 10 ? Math.floor(m.completed / m.titles * 100) : 0, "% finished (10+ titles)", [[25, "Quarter clear", 75], [50, "Halfway hero", 175], [75, "True completionist", 325]]],
-    ["genre-loyalist", "Genre loyalist", "Find a genre you keep coming back to.", m => m.topGenre, "titles in one genre", [[5, "Favourite flavour", 75], [20, "Genre devotee", 175], [50, "Genre master", 325]]],
-    ["favorite-vault", "Favourite vault", "Grow a shelf of all-time favourites.", m => m.favorites, "favourites", [[50, "Treasure shelf", 100], [100, "Vault of legends", 200], [200, "Hall of heroes", 350]]],
-    ["season-collector", "Season collector", "Finish seasons by the dozen.", m => m.seasonsDone, "seasons completed", [[50, "Season hoarder", 100], [100, "Season veteran", 200], [250, "Season legend", 350]]],
+    ["genre-loyalist", "Genre loyalist", "Find a genre you keep coming back to.", m => m.topGenre, "titles in one genre", [[5, "Favourite flavour", 75], [12, "Genre devotee", 175], [25, "Genre master", 325]]],
+    ["favorite-vault", "Favourite vault", "Grow a shelf of all-time favourites.", m => m.favorites, "favourites", [[25, "Treasure shelf", 100], [50, "Vault of legends", 200], [100, "Hall of heroes", 350]]],
+    ["season-collector", "Season collector", "Finish seasons by the dozen.", m => m.seasonsDone, "seasons completed", [[10, "Season hoarder", 100], [25, "Season veteran", 200], [60, "Season legend", 350]]],
     ["long-runner-fan", "Long-runner fan", "Stick with shows that never end.", m => m.longSeries, "series with 50+ episodes watched", [[1, "In for the long haul", 75], [5, "Endless viewer", 175], [15, "Never-ending fan", 325]]],
-    ["endgame", "Endgame", "Finish a huge number of stories.", m => m.completed, "titles finished", [[150, "Veteran", 150], [300, "Elite finisher", 250], [500, "Endgame legend", 400]]],
-    ["pilot-hunter", "Pilot hunter", "Sample pilots from many different shows.", m => m.seriesStarted, "series started", [[50, "Pilot sampler", 100], [100, "Pilot hunter", 200], [150, "Pilot machine", 350]]],
-    ["genre-cartographer", "Genre cartographer", "Map out every corner of storytelling.", m => m.genres, "genres and tags", [[10, "Wide taste", 150], [25, "World mapper", 250], [50, "Atlas complete", 400]]],
-    ["cover-wall", "Cover wall", "Fill your library with artwork.", m => m.art, "titles with artwork", [[100, "Gallery wall", 150], [250, "Museum floor", 250], [500, "Grand exhibition", 400]]],
-    ["time-machine", "Time machine", "Collect stories from across the years.", m => m.years, "release years", [[10, "Time skipper", 150], [20, "Era collector", 250], [40, "Every year", 400]]],
-    ["film-library", "Film library", "Build a serious movie collection.", m => m.movies, "movies collected", [[100, "Reel stack", 150], [250, "Film vault", 250], [500, "Cinema archive", 400]]],
-    ["series-library", "Series library", "Build a serious show collection.", m => m.series, "series collected", [[100, "Box-set shelf", 150], [100, "Show vault", 250], [150, "Television archive", 400]]],
-    ["story-finisher", "Story finisher", "Bring more complete stories to your library.", m => m.completed, "finished titles", [[10, "Closing credits", 75], [50, "Seasoned finisher", 175], [100, "Story finisher", 325]]]
+    ["endgame", "Endgame", "Finish dozens of stories.", m => m.completed, "titles finished", [[30, "Veteran", 150], [75, "Elite finisher", 250], [150, "Endgame legend", 400]]],
+    ["pilot-hunter", "Pilot hunter", "Sample pilots from many different shows.", m => m.seriesStarted, "series started", [[10, "Pilot sampler", 100], [25, "Pilot hunter", 200], [50, "Pilot machine", 350]]],
+    ["genre-cartographer", "Genre cartographer", "Map out every corner of storytelling.", m => m.genres, "genres and tags", [[8, "Wild taste", 150], [15, "World mapper", 250], [30, "Atlas complete", 400]]],
+    ["cover-wall", "Cover wall", "Fill your library with artwork.", m => m.art, "titles with artwork", [[30, "Gallery wall", 150], [75, "Museum floor", 250], [150, "Grand exhibition", 400]]],
+    ["time-machine", "Time machine", "Collect stories from across the years.", m => m.years, "release years", [[8, "Time skipper", 150], [15, "Era collector", 250], [25, "Every year", 400]]],
+    ["film-library", "Film library", "Build a serious movie collection.", m => m.movies, "movies collected", [[25, "Reel stack", 150], [75, "Film vault", 250], [150, "Cinema archive", 400]]],
+    ["series-library", "Series library", "Build a serious show collection.", m => m.series, "series collected", [[25, "Box-set shelf", 150], [50, "Show vault", 250], [100, "Television archive", 400]]],
+    ["story-finisher", "Story finisher", "Bring more complete stories to your library.", m => m.completed, "finished titles", [[5, "Closing credits", 75], [20, "Seasoned finisher", 175], [50, "Story finisher", 325]]]
   ];
   const metrics = (items, roles = {}) => {
     const titles = items.filter(item => ["movie", "series"].includes(item.category)), doneStatus = roles.done || "Completed";
@@ -54,14 +54,19 @@
     });
     const moviesDone = titles.filter(item => item.category === "movie" && (item.status === doneStatus || (Number(item.goal) > 0 && Number(item.progress) >= Number(item.goal)))).length;
     const seriesDone = titles.filter(item => item.category === "series" && (item.status === doneStatus || (() => { const info = window.SplitAppLibrary?.episodeInfo?.(item); return Number(info?.total) > 0 && Number(info?.done) >= Number(info.total); })())).length;
-    const labels = value => (Array.isArray(value) ? value : typeof value === "string" ? value.split(/[,;|]/) : []).map(row => String(row?.name || row?.label || row || "").trim()).filter(Boolean);
-    const genres = new Set(titles.flatMap(item => [...labels(item.genres), ...labels(item.genre), ...labels(item.tags), ...labels(item.cachedDetails?.genres), ...labels(item.cachedDetails?.tags)]).map(value => value.toLocaleLowerCase()));
+    const labels = value => (Array.isArray(value) ? value : typeof value === "string" ? value.split(/[,;|·]/) : []).map(row => String(row?.name || row?.label || row || "").trim()).filter(Boolean);
+    // Same places the Statistics and Profile pages read genres from, so these badges match what the app shows.
+    const genresOf = item => {
+      const field = item.cachedDetails?.fields?.find(row => /^(genres?|genre)$/i.test(String(row?.label || "").trim()))?.value;
+      return [...new Set([...labels(item.genres), ...labels(item.genre), ...labels(item.facts?.genres), ...labels(item.cachedDetails?.facts?.genres), ...labels(field), ...labels(item.cachedDetails?.genres), ...labels(item.tags), ...labels(item.cachedDetails?.tags)].map(value => value.toLocaleLowerCase()))];
+    };
+    const genres = new Set(titles.flatMap(genresOf));
     const sources = new Set(titles.map(item => String(item.metadataSource || item.source || item.provider || "").trim().toLocaleLowerCase()).filter(Boolean));
-    const years = new Set(titles.map(item => String(item.year || item.releaseDate || item.cachedDetails?.year || "").match(/(?:19|20)\d{2}/)?.[0]).filter(Boolean));
+    const years = new Set(titles.map(item => String(item.year || item.releaseDate || item.facts?.year || item.cachedDetails?.facts?.year || item.cachedDetails?.year || "").match(/(?:19|20)\d{2}/)?.[0]).filter(Boolean));
     const art = titles.filter(item => item.image || item.customCover || item.backdrop || item.localThumbnailData || item.localPortraitData || item.cachedDetails?.portraitImage).length;
-    const yearOf = item => Number(String(item.year || item.releaseDate || item.cachedDetails?.year || "").match(/(?:19|20)\d{2}/)?.[0]) || 0, thisYear = new Date().getFullYear();
+    const yearOf = item => Number(String(item.year || item.releaseDate || item.facts?.year || item.cachedDetails?.facts?.year || item.cachedDetails?.year || "").match(/(?:19|20)\d{2}/)?.[0]) || 0, thisYear = new Date().getFullYear();
     const favoriteDone = titles.filter(item => item.favorite && (item.status === doneStatus || (item.category === "movie" && Number(item.goal) > 0 && Number(item.progress) >= Number(item.goal)))).length;
-    const genreCounts = new Map(); titles.forEach(item => new Set([...labels(item.genres), ...labels(item.genre), ...labels(item.tags), ...labels(item.cachedDetails?.genres)].map(v => v.toLocaleLowerCase())).forEach(g => genreCounts.set(g, (genreCounts.get(g) || 0) + 1)));
+    const genreCounts = new Map(); titles.forEach(item => genresOf(item).forEach(g => genreCounts.set(g, (genreCounts.get(g) || 0) + 1)));
     return { topGenre: Math.max(0, ...genreCounts.values()), favoriteDone, recent: titles.filter(item => yearOf(item) >= thisYear - 1).length, classics: titles.filter(item => yearOf(item) && yearOf(item) < 2000).length, decades: new Set(titles.map(item => Math.floor(yearOf(item) / 10)).filter(Boolean)).size, titles: titles.length, movies: titles.filter(item => item.category === "movie").length, series: titles.filter(item => item.category === "series").length, moviesDone, seriesDone,
       completed: moviesDone + seriesDone, episodes, seasonsDone, longestSeries, seriesStarted, longSeries, genres: genres.size, sources: sources.size, years: years.size, art,
       favorites: titles.filter(item => item.favorite).length, rated: titles.filter(item => Number(item.rating) > 0 || Number(item.facts?.rating) > 0).length };

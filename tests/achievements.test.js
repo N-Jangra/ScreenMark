@@ -13,6 +13,18 @@ function load() {
   vm.runInContext(read("frontend/pages/achievements.js"), context);
   return window;
 }
+test("requested achievement thresholds stay at the reduced collection, watching and discovery goals", () => {
+  const rows = load().SplitAppAchievements.entries([], {}), target = (family, title) => rows.find(row => row.family === family && row.title === title)?.target;
+  assert.equal(target("series-library", "Show vault"), 100);
+  assert.equal(target("series-library", "Television archive"), 150);
+  assert.equal(target("binge-master", "Binge master"), 2000);
+  assert.equal(target("binge-master", "Television titan"), 3000);
+  assert.equal(target("pilot-hunter", "Pilot machine"), 150);
+  assert.equal(target("decade-diver", "Every decade"), 6);
+  assert.deepEqual(["Time skipper", "Era collector", "Every year"].map(title => target("time-machine", title)), [10, 20, 40]);
+  assert.deepEqual(["Wild taste", "World mapper", "Atlas complete"].map(title => target("genre-cartographer", title)), [10, 25, 50]);
+});
+
 test("Achievements count local watched progress and expose linked badge detail pages", () => {
   const window = load(), items = [
     { id: "m", category: "movie", title: "A movie", status: "Completed", favorite: true, rating: 5 },
