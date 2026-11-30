@@ -37,7 +37,13 @@
       return sum + watched;
     }, 0);
     const timeCard = (label, minutes, note) => `<article class="stats-reference-card stats-reference-number"><h2>${label}</h2><div class="profile-time-values">${durationMarkup(minutes)}</div><p>${note}</p></article>`;
-    const timeSummary = `<div class="stats-time-summary">${timeCard("Series time", seriesTimeMinutes, "Based on tracked episode progress")}${timeCard("Movie time", movieTimeMinutes, "Based on completed movies and saved progress")}</div>`;
+    const mediaCategory = statsCategory === "movie" ? "movie" : "series";
+    const isShowStats = mediaCategory === "series";
+    const mediaTabs = `<nav class="stats-media-tabs" role="tablist" aria-label="Statistics category"><button type="button" role="tab" aria-selected="${isShowStats}" class="${isShowStats ? "active" : ""}" data-stats-category="series">Shows</button><button type="button" role="tab" aria-selected="${!isShowStats}" class="${!isShowStats ? "active" : ""}" data-stats-category="movie">Movies</button></nav>`;
+    const selectedTimeCard = isShowStats
+      ? timeCard("Series time", seriesTimeMinutes, "Based on tracked episode progress")
+      : timeCard("Movie time", movieTimeMinutes, "Based on completed movies and saved progress");
+    const timeSummary = `${mediaTabs}<div class="stats-time-summary">${selectedTimeCard}</div>`;
     // ---- Activity
     const month = statsRange === "month", rangeDays = month ? 30 : 7;
     const dayKey = date => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
@@ -69,12 +75,10 @@
       return item ? `<button type="button" class="stats-activity-entry" data-open-details data-id="${esc(item.id)}">${content}</button>` : `<div class="stats-activity-entry">${content}</div>`;
     }).join("");
     const selectedDayLabel = selectedDay?.date.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" }) || "No date selected";
-    const activityPanel = `<article class="stats-panel stats-activity-panel"><div class="stats-activity-chart stats-activity-chart-${month ? "month" : "week"}">${activityBars}</div><div class="stats-activity-summary"><span>${activityTotal} ${activityTotal === 1 ? "update" : "updates"} in this period</span><span>${history.length} total ${history.length === 1 ? "update" : "updates"}</span></div><p class="stats-activity-day-note"><strong>${esc(selectedDayLabel)}</strong><span>${dayEvents.length} ${dayEvents.length === 1 ? "change" : "changes"} · Tap a bar to inspect another day.</span></p></article><article class="stats-panel stats-activity-feed"><header class="stats-panel-heading"><div><span class="stats-eyebrow">SELECTED DAY</span><h3>Recent updates</h3></div><span class="stats-total-chip">${dayEvents.length} events</span></header>${eventRows || `<p class="stats-empty-copy">No library changes on this day. Select another bar to review its activity.</p>`}<button type="button" class="button secondary small" data-go="timeline">Open full timeline <span aria-hidden="true">→</span></button></article>`;
+    const activityPanel = `<article class="stats-panel stats-activity-panel"><div class="stats-activity-chart stats-activity-chart-${month ? "month" : "week"}">${activityBars}</div><div class="stats-activity-summary"><span>${activityTotal} ${activityTotal === 1 ? "update" : "updates"} in this period</span><span>${history.length} total ${history.length === 1 ? "update" : "updates"}</span></div><p class="stats-activity-day-note"><strong>${esc(selectedDayLabel)}</strong><span>${dayEvents.length} ${dayEvents.length === 1 ? "change" : "changes"} · Tap a bar to inspect another day.</span></p></article><article class="stats-panel stats-activity-feed"><header class="stats-panel-heading"><div><span class="stats-eyebrow">SELECTED DAY</span><h3>Recent updates</h3></div><span class="stats-total-chip">${dayEvents.length} events</span></header>${eventRows || `<p class="stats-empty-copy">No library changes on this day. Select another bar to review its activity.</p>`}</article>`;
 
     // ---- Overview
-    const mediaCategory = statsCategory === "movie" ? "movie" : "series";
     const mediaItems = items.filter(item => item.category === mediaCategory);
-    const isShowStats = mediaCategory === "series";
     const mediaPlural = isShowStats ? "shows" : "movies";
     const mediaCompleted = mediaItems.filter(item => item.status === roles.done).length;
     const mediaWatching = mediaItems.filter(item => item.status === roles.active).length;
@@ -126,10 +130,9 @@
     const topChartTitle = isShowStats ? "Time spent watching episodes" : "Time spent watching movies";
     const lowerChartTitle = isShowStats ? "Episodes watched" : "Completed movies";
     const lowerChartRows = isShowStats ? mediaEpisodeRows : mediaMovieRows;
-    const mediaTabs = `<nav class="stats-media-tabs" role="tablist" aria-label="Statistics category"><button type="button" role="tab" aria-selected="${isShowStats}" class="${isShowStats ? "active" : ""}" data-stats-category="series">Shows</button><button type="button" role="tab" aria-selected="${!isShowStats}" class="${!isShowStats ? "active" : ""}" data-stats-category="movie">Movies</button></nav>`;
     const statsBoard = `<div class="stats-reference-board"><article class="stats-reference-card stats-reference-chart-card"><h2>${topChartTitle}</h2>${chartMarkup(topChartRows, isShowStats ? "HOURS BY SHOW" : "HOURS BY MOVIE")}</article>${bigNumberCard(isShowStats ? "Total episodes watched" : "Movies watched", isShowStats ? mediaEpisodesWatched.toLocaleString() : mediaCompleted.toLocaleString(), isShowStats ? `Across ${mediaItems.length} ${mediaPlural}` : `Completed from ${mediaItems.length} saved ${mediaPlural}`)}<article class="stats-reference-card stats-reference-chart-card"><h2>${lowerChartTitle}</h2>${chartMarkup(lowerChartRows, isShowStats ? "EPISODES BY SHOW" : "HOURS BY MOVIE")}</article>${marathonPanel}${bigNumberCard(`Added ${mediaPlural}`, mediaItems.length.toLocaleString(), `${mediaWatching} currently ${isShowStats ? "watching" : "in progress"}`)}${tableCard(`Top ${isShowStats ? "show" : "movie"} genres`, "GENRE", isShowStats ? "SHOWS" : "MOVIES", mediaGenreRows, `Genre details for your ${mediaPlural} will appear here.`)}${tableCard(isShowStats ? "Top show networks" : "Top movie studios", isShowStats ? "NETWORK" : "STUDIO", isShowStats ? "SHOWS" : "MOVIES", networkRows, `Provider details for your ${mediaPlural} will appear here.`)}</div>`;
     const statsTaste = tableCard(`${isShowStats ? "Shows" : "Movies"} by decade`, "DECADE", "TITLES", mediaDecadeRows, `Release dates for your ${mediaPlural} will appear here.`);
-    const overview = `<section class="stats-overview"><header class="detail-page-heading analytics-page-heading">${statisticsBack}<strong>Statistics</strong><span class="stats-subpage-badge">${total} ${nounPlural.toUpperCase()}</span></header>${timeSummary}${mediaTabs}${statsBoard}${statsTaste}</section>`;
+    const overview = `<section class="stats-overview"><header class="detail-page-heading analytics-page-heading">${statisticsBack}<strong>Statistics</strong><span class="stats-subpage-badge">${total} ${nounPlural.toUpperCase()}</span></header>${timeSummary}${statsBoard}${statsTaste}</section>`;
     const pages = {
       activity: { title: "Activity", subtitle: "See how your library has changed over the selected period.", badge: `${activityTotal} UPDATES`, body: `<div class="stats-activity-toolbar">${rangeSwitch}<span>${month ? "Last 30 days" : "Last 7 days"}</span></div>${activityPanel}` }
     };

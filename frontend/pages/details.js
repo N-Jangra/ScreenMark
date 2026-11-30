@@ -24,33 +24,42 @@
       detailLoading, detailError, detailEditMode, category, labelCategory, prefs, roles, esc
     } = context;
     const renderImage = context.imageMarkup || window.SplitAppImageMarkup;
+    const artworkUrlCache = new Map(), seriesArtworkCache = new WeakMap();
     const comparableArtworkUrl = value => {
+      const key = String(value || "");
+      if (artworkUrlCache.has(key)) return artworkUrlCache.get(key);
       try {
-        const url = new URL(String(value || ""));
+        const url = new URL(key);
         url.hash = ""; url.search = "";
         if (url.hostname === "image.tmdb.org") url.pathname = url.pathname.replace(/\/t\/p\/(?:original|w\d+)\//, "/t/p/{size}/");
-        return url.href;
-      } catch { return String(value || ""); }
+        artworkUrlCache.set(key, url.href);
+      } catch { artworkUrlCache.set(key, key); }
+      return artworkUrlCache.get(key);
     };
     const isSeriesArtwork = (item, value) => {
       if (!value) return false;
-      const artwork = [item?.image, item?.customCover, item?.backdrop, item?.localThumbnailData,
-        item?.cachedDetails?.image, item?.cachedDetails?.portraitImage, item?.cachedDetails?.landscapeImage,
-        item?.cachedDetails?.backgroundImage];
-      return artwork.some(candidate => candidate && comparableArtworkUrl(candidate) === comparableArtworkUrl(value));
+      if (!item || typeof item !== "object") return false;
+      let artwork = seriesArtworkCache.get(item);
+      if (!artwork) {
+        artwork = new Set([item.image, item.customCover, item.backdrop, item.localThumbnailData,
+          item.cachedDetails?.image, item.cachedDetails?.portraitImage, item.cachedDetails?.landscapeImage,
+          item.cachedDetails?.backgroundImage].filter(Boolean).map(comparableArtworkUrl));
+        seriesArtworkCache.set(item, artwork);
+      }
+      return artwork.has(comparableArtworkUrl(value));
     };
     const availableLocalImage = value => /^blob:/i.test(String(value || "")) && context.isLocalImageUrlAvailable?.(value) === false ? "" : value || "";
     const localImageAt = (item, key) => availableLocalImage(item?.localImageData?.[key]);
-    const detailImageSource = value => {
+    const detailImageSource = (value, allowLocalLookup = false) => {
       const image = safeImage(value);
       const offline = context.prefs?.metadataMode === "offline" || (typeof navigator !== "undefined" && navigator.onLine === false);
-      return offline && /^https?:\/\//i.test(image) ? "" : image;
+      return offline && !allowLocalLookup && /^https?:\/\//i.test(image) ? "" : image;
     };
     const detailImageMarkup = (item, value, alt = "", className = "detail-art-image", episode = null) => {
-      const image = detailImageSource(value);
+      const image = detailImageSource(value, true);
       if (!image) return "";
       return renderImage
-        ? renderImage(item, image, alt, "", className, episode, item)
+        ? renderImage(item, image, alt, "", className, episode, item, false, "details")
         : `<img class="${esc(className)}" src="${esc(image)}" alt="${esc(alt)}" loading="lazy" decoding="async" onerror="this.hidden=true">`;
     };
     const savedEpisodeImage = (item, episode) => episode?.id == null || isSeriesArtwork(item, episode.image) ? "" : localImageAt(item, `cachedDetails.episodesById.${String(episode.id)}.image`) || localImageAt(item, `imageUrl:${episode.image || ""}`);
@@ -129,38 +138,72 @@
       const verticalCells = number => `<span class="ep-ratings-label">E${number}</span>${seasons.map(season => { const row = episodeByPosition.get(`${season}:${number}`); return row ? cell(row) : `<span class="ep-rate-empty"></span>`; }).join("")}`;
       const chunkSize = 24, initialNumbers = numbers.slice(0, chunkSize), remainingNumbers = numbers.slice(chunkSize);
       const vertical = `<div class="ep-ratings-v"${remainingNumbers.length ? " data-ratings-lazy" : ""}><div class="ep-ratings-cols" style="--seasons:${seasons.length}"><span class="ep-ratings-label"></span>${seasons.map(season => `<span class="ep-ratings-label ep-ratings-head">S${esc(season)}</span>`).join("")}${initialNumbers.map(verticalCells).join("")}</div>${Array.from({ length: Math.ceil(remainingNumbers.length / chunkSize) }, (_, index) => remainingNumbers.slice(index * chunkSize, (index + 1) * chunkSize)).map(chunk => `<template data-ratings-chunk>${chunk.map(verticalCells).join("")}</template>`).join("")}${remainingNumbers.length ? `<span class="ep-ratings-sentinel" data-ratings-sentinel aria-hidden="true"></span>` : ""}</div>`;
+      const alternateLayout = layout === "horizontal" ? "vertical" : "horizontal";
+      const activeHorizontal = layout === "horizontal" ? horizontal : "";
+      const activeVertical = layout === "vertical" ? vertical : "";
+      const alternateMarkup = alternateLayout === "horizontal" ? horizontal : vertical;
       const layoutControls = ["horizontal", "vertical"].map(direction => `<button type="button" class="ep-layout-option${layout === direction ? " is-active" : ""}" data-ratings-layout="${direction}" aria-pressed="${layout === direction}" aria-label="${direction} ratings layout" title="${direction[0].toUpperCase()}${direction.slice(1)} layout${manualLayout ? "" : " · automatic"}">${ratingsLayoutIcon(direction)}<span>${direction[0].toUpperCase()}${direction.slice(1)}</span></button>`).join("");
-      return `<div class="ep-ratings" data-layout="${layout}" data-layout-mode="${manualLayout ? "manual" : "auto"}" data-season-count="${seasons.length}" data-longest="${longest}"><div class="ep-ratings-bar"><p class="ep-ratings-note">Average ★ ${average.toFixed(1)} across ${rated.length} rated episodes</p><div class="ep-layout-toggle" role="group" aria-label="Episode rating layout">${layoutControls}</div></div><div class="ep-ratings-scroll ep-ratings-h">${horizontal}</div><div class="ep-ratings-scroll ep-ratings-v">${vertical}</div></div>`;
+      return `<div class="ep-ratings" data-layout="${layout}" data-layout-mode="${manualLayout ? "manual" : "auto"}" data-season-count="${seasons.length}" data-longest="${longest}"><div class="ep-ratings-bar"><p class="ep-ratings-note">Average ★ ${average.toFixed(1)} across ${rated.length} rated episodes</p><div class="ep-layout-toggle" role="group" aria-label="Episode rating layout">${layoutControls}</div></div><div class="ep-ratings-scroll ep-ratings-h">${activeHorizontal}</div><div class="ep-ratings-scroll ep-ratings-v">${activeVertical}</div><template data-ratings-layout-template="${alternateLayout}">${alternateMarkup}</template></div>`;
     };
-    const episodeGuide = (section, rows, watchedIds, canToggle, item, sectionIndex, imageButton) => {
+    const episodeGuide = (section, rows, watchedIds, canToggle, item, sectionIndex, imageButton, sourceRows = rows) => {
       window.SplitAppLibrary.annotateEpisodes?.(rows); // marks trailing undated episodes as TBD before any row is drawn
-      const sourceIndexById = new Map(rows.map((row, index) => [String(row.id), index]));
-      const seasons = [...new Set(rows.map(row => row.season))].sort((a, b) => a - b);
-      const firstOpen = rows.find(row => !watchedIds.has(String(row.id)))?.season ?? seasons[seasons.length - 1];
+      const sourceIndexById = new Map(sourceRows.map((row, index) => [String(row.id), index]));
+      const rowsBySeason = new Map(), doneBySeason = new Map();
+      let totalDone = 0;
+      for (const row of rows) {
+        if (context.detailSeasonOnly && String(row.season) !== String(context.detailSeason)) continue;
+        let seasonRows = rowsBySeason.get(row.season);
+        if (!seasonRows) { seasonRows = []; rowsBySeason.set(row.season, seasonRows); }
+        seasonRows.push(row);
+        if (watchedIds.has(String(row.id))) {
+          totalDone++;
+          doneBySeason.set(row.season, (doneBySeason.get(row.season) || 0) + 1);
+        }
+      }
+      const seasons = [...rowsBySeason.keys()].sort((a, b) => a - b);
+      const firstOpen = context.detailSeasonOnly ? Number(context.detailSeason) : rows.find(row => !watchedIds.has(String(row.id)))?.season ?? seasons[seasons.length - 1];
       const selected = seasons.map(String).includes(String(context.detailSeason)) ? Number(context.detailSeason) : firstOpen;
-      const stats = season => { const list = rows.filter(row => row.season === season); return { list, done: list.filter(row => watchedIds.has(String(row.id))).length }; };
-      const totalDone = rows.filter(row => watchedIds.has(String(row.id))).length;
       const allWatched = rows.length > 0 && totalDone === rows.length;
       const allIds = rows.map(row => row.id).join(",");
       const hasUpcoming = rows.some(row => window.SplitAppLibrary.isUpcoming?.(row) && !watchedIds.has(String(row.id)));
       const allEpisodesHeader = `<header class="all-episodes-header"><h4>All episodes</h4>${canToggle ? `<button type="button" class="season-check all-episodes-check${allWatched ? " is-complete" : ""}" data-season-toggle="${esc(allIds)}" data-season-done="${allWatched}" role="checkbox" aria-checked="${allWatched}" aria-label="${allWatched ? "Mark all episodes unwatched" : `Mark released episodes watched${hasUpcoming ? "; upcoming episodes will be skipped" : ""}`}">✓</button>` : ""}</header>`;
       const panels = seasons.map(season => {
-        const { list, done } = stats(season), info = section.seasons?.[season] || {};
+        const list = rowsBySeason.get(season), done = doneBySeason.get(season) || 0, info = section.seasons?.[season] || {};
         const all = list.length > 0 && done === list.length, pct = list.length ? Math.round(done / list.length * 100) : 0;
         const ids = list.map(row => row.id).join(","), year = info.premiere ? String(info.premiere).slice(0, 4) : "";
-        const rowsHtml = `<ul class="episode-list">${list.map(row => {
-          const watched = watchedIds.has(String(row.id)), rowImage = isSeriesArtwork(item, row.image) ? "" : row.image, thumb = detailImageSource(savedEpisodeImage(item, row) || localImageAt(item, `cachedDetails.sections.${sectionIndex}.items.${sourceIndexById.get(String(row.id))}.image`) || rowImage);
+        const expanded = season === selected;
+        const episodeStart = expanded ? Math.max(0, Number(context.detailEpisodeStart) || 0) : 0;
+        const episodeLimit = Math.max(1, Math.min(50, Number(context.detailEpisodeLimit) || 24));
+        const visibleRows = expanded ? list.slice(episodeStart, episodeStart + episodeLimit) : [];
+        const nextOffset = episodeStart + visibleRows.length;
+        const moreEpisodeButton = expanded && nextOffset < list.length
+          ? `<button type="button" class="button secondary small episode-load-more" data-season-more="${esc(season)}" data-season-section="${sectionIndex}" data-season-offset="${nextOffset}" data-season-total="${list.length}">Load next ${Math.min(episodeLimit, list.length - nextOffset)} episodes · ${nextOffset}/${list.length}</button>`
+          : "";
+        const rowsHtml = expanded ? `<ul class="episode-list">${visibleRows.map(row => {
+          const watched = watchedIds.has(String(row.id)), rowImage = isSeriesArtwork(item, row.image) ? "" : row.image, thumb = detailImageSource(savedEpisodeImage(item, row) || localImageAt(item, `cachedDetails.sections.${sectionIndex}.items.${sourceIndexById.get(String(row.id))}.image`) || rowImage, true);
           const thumbMarkup = thumb ? detailImageMarkup(item, thumb, `${row.title || "Episode"} still`, "episode-art-image", row) : "";
           const upcoming = Boolean(window.SplitAppLibrary.isUpcoming?.(row)) && !watched;
-          const check = canToggle ? upcoming ? `<span class="episode-countdown" aria-label="Airs in ${esc(episodeCountdown(row))}">${esc(episodeCountdown(row))}</span>` : `<button type="button" class="episode-check ${watched ? "is-watched" : ""}" data-episode-toggle data-episode-id="${esc(row.id)}" data-episode-title="${esc(`S${row.season}E${row.number} ${row.title}`)}" role="checkbox" aria-checked="${watched}" aria-label="Mark ${esc(row.title)} ${watched ? "unwatched" : "watched"}">${watched ? "✓" : ""}</button>` : "";
+          const countdown = upcoming ? episodeCountdown(row) : "";
+          const check = canToggle ? upcoming ? `<span class="episode-countdown" aria-label="Airs in ${esc(countdown)}">${esc(countdown)}</span>` : `<button type="button" class="episode-check ${watched ? "is-watched" : ""}" data-episode-toggle data-episode-id="${esc(row.id)}" data-episode-title="${esc(`S${row.season}E${row.number} ${row.title}`)}" role="checkbox" aria-checked="${watched}" aria-label="Mark ${esc(row.title)} ${watched ? "unwatched" : "watched"}">${watched ? "✓" : ""}</button>` : "";
           const meta = [window.SplitAppDates.text(row.airdate), row.runtime ? `${row.runtime}m` : ""].filter(Boolean).join("  ");
           return `<li class="episode-row${watched ? " is-watched" : ""}">${refButton(row.ref || { type: "episode", id: row.id }, "episode-main", `<span class="episode-thumb">${thumbMarkup}</span><span class="episode-text"><strong>S${esc(row.season)}·E${esc(row.number)} — ${esc(row.title)}</strong><small>${esc(meta)}${row.rating ? ` <b class="episode-rating ${ratingTone(row.rating)}">★ ${Number(row.rating).toFixed(1)}</b>` : ""}</small>${row.description ? `<em>${esc(row.description)}</em>` : ""}</span>`)}${check}</li>`;
-        }).join("")}</ul>`;
-        const expanded = season === selected;
-        return `<div class="season-accordion-group${expanded ? " is-open" : ""}"><div class="season-accordion-row${all ? " is-complete" : ""}" data-season-pill="${esc(season)}" role="button" tabindex="0" aria-expanded="${expanded}" aria-label="Toggle season ${season}"><span class="season-accordion-trigger${expanded ? " is-open" : ""}"><span>Season ${esc(season)}${year ? ` <small>(${esc(year)})</small>` : ""}</span><span class="season-accordion-chevron" aria-hidden="true">⌄</span></span><span class="season-accordion-count">${done}/${list.length}</span>${canToggle ? `<button type="button" class="season-check${all ? " is-complete" : ""}" data-season-toggle="${esc(ids)}" data-season-done="${all}" role="checkbox" aria-checked="${all}" aria-label="${all ? `Mark season ${season} unwatched` : `Mark season ${season} watched`}">✓</button>` : ""}<span class="season-row-progress"><i class="${all ? "is-complete" : ""}" style="width:${pct}%"></i></span></div><div class="season-panel" data-season-panel="${esc(season)}"${expanded ? "" : " hidden"}>${expanded ? rowsHtml : `<template data-lazy-season>${rowsHtml}</template>`}</div></div>`;
+        }).join("")}</ul>${moreEpisodeButton}` : "";
+        return `<div class="season-accordion-group${expanded ? " is-open" : ""}"><div class="season-accordion-row${all ? " is-complete" : ""}" data-season-pill="${esc(season)}" role="button" tabindex="0" aria-expanded="${expanded}" aria-label="Toggle season ${season}"><span class="season-accordion-trigger${expanded ? " is-open" : ""}"><span>Season ${esc(season)}${year ? ` <small>(${esc(year)})</small>` : ""}</span><span class="season-accordion-chevron" aria-hidden="true">⌄</span></span><span class="season-accordion-count">${done}/${list.length}</span>${canToggle ? `<button type="button" class="season-check${all ? " is-complete" : ""}" data-season-toggle="${esc(ids)}" data-season-done="${all}" role="checkbox" aria-checked="${all}" aria-label="${all ? `Mark season ${season} unwatched` : `Mark season ${season} watched`}">✓</button>` : ""}<span class="season-row-progress"><i class="${all ? "is-complete" : ""}" style="width:${pct}%"></i></span></div><div class="season-panel" data-season-panel="${esc(season)}" data-season-section="${sectionIndex}"${expanded ? "" : " hidden"}>${expanded ? rowsHtml : `<template data-lazy-season></template>`}</div></div>`;
       }).join("");
       return `<div class="season-list">${allEpisodesHeader}<div class="season-accordion-list">${panels}</div></div>`;
     };
+
+    function renderLazyEpisodeSeason() {
+      const item = detailPreview || context.itemById?.(detailItemId) || items.find(row => String(row.id) === String(detailItemId));
+      const loaded = detailData || item?.cachedDetails;
+      const sectionIndex = Number(context.detailSeasonSection);
+      const section = loaded?.sections?.[sectionIndex];
+      if (!item || section?.kind !== "episodes" || !Array.isArray(section.items)) return "";
+      const seasonItem = item.cachedDetails === loaded ? item : { ...item, cachedDetails: loaded };
+      const watchedIds = new Set((item.watchedEpisodeIds || []).map(String));
+      const rows = section.items.filter(row => String(row.season) === String(context.detailSeason));
+      return episodeGuide(section, rows, watchedIds, !detailPreview, seasonItem, sectionIndex, () => "", section.items);
+    }
 
     const renderRefPage = () => {
       const data = context.refData, kind = context.detailRef?.type;
@@ -205,7 +248,10 @@
       const epFallbackLandscape = kind === "episode" && !episodeImage && savedItem ? safeImage(availableLocalImage(savedItem.localLandscapeData) || localImageAt(savedItem, "cachedDetails.landscapeImage") || localImageAt(savedItem, "cachedDetails.backgroundImage") || savedItem.backdrop || savedItem.cachedDetails?.landscapeImage || savedItem.cachedDetails?.backgroundImage) : "";
       const epFallbackPoster = kind === "episode" && !episodeImage && !epFallbackLandscape && savedItem ? safeImage(savedItem.customCover || availableLocalImage(savedItem.localThumbnailData) || availableLocalImage(savedItem.localPortraitData) || savedItem.image) : "";
       const epFallbackStyle = epFallbackLandscape || epFallbackPoster ? ` style="background-image:url('${esc(epFallbackLandscape || epFallbackPoster)}')"` : "";
-      const epHero = kind === "episode" ? `<article class="ep-hero"><div class="ep-still${epFallbackLandscape ? " has-fallback" : epFallbackPoster ? " has-fallback is-poster" : ""}"${epFallbackStyle}>${episodeImage ? `<button type="button" class="detail-image-trigger" data-detail-image-src="${esc(episodeImage)}" data-detail-image-label="${esc(data.title)}"><img src="${esc(episodeImage)}" alt="" onerror="this.hidden=true"></button>` : ""}<div class="ep-still-copy"><span class="ep-kicker">${esc(epKicker)}</span><h1>${esc(data.title)}</h1><div class="demo-episode-facts ep-pills">${epFacts}</div></div></div></article>` : "";
+      const epImageMarkup = episodeImage && savedItem && renderImage
+        ? renderImage(savedItem, episodeImage, data.title, "", "episode-art-image", refEpisode, savedItem, false, "details")
+        : episodeImage ? `<img src="${esc(episodeImage)}" alt="" onerror="this.hidden=true">` : "";
+      const epHero = kind === "episode" ? `<article class="ep-hero"><div class="ep-still${epFallbackLandscape ? " has-fallback" : epFallbackPoster ? " has-fallback is-poster" : ""}"${epFallbackStyle}>${episodeImage ? `<button type="button" class="detail-image-trigger" data-detail-image-src="${esc(episodeImage)}" data-detail-image-label="${esc(data.title)}">${epImageMarkup}</button>` : ""}<div class="ep-still-copy"><span class="ep-kicker">${esc(epKicker)}</span><h1>${esc(data.title)}</h1><div class="demo-episode-facts ep-pills">${epFacts}</div></div></div></article>` : "";
       const epNavCard = kind === "episode" && epIndex >= 0 ? `<section class="ep-checkin-card"><span class="db-label">Episode navigation &amp; check-in</span><div class="ep-nav-row">${navButton(epInfo.eps[epIndex - 1], "‹ Prev")}${refUpcoming ? `<span class="ep-nav-button ep-upcoming-countdown">${esc(episodeCountdown(refEpisode))}</span>` : `<button type="button" class="ep-nav-button ep-center-check${epWatched ? " is-watched" : ""}" data-episode-toggle data-item-id="${esc(savedItem.id)}" data-episode-id="${esc(epId)}" data-episode-title="${esc(data.title)}" aria-pressed="${epWatched}">${epWatched ? "✓ Watched" : "＋ Mark watched"}</button>`}${navButton(epInfo.eps[epIndex + 1], "Next ›")}</div></section>` : "";
       const seriesGuide = kind === "episode" && savedItem ? (() => { const art = safeImage(savedItem.customCover || availableLocalImage(savedItem.localThumbnailData) || savedItem.image); return `<button type="button" class="detail-section detail-card series-guide-card" data-detail-back><span class="sg-art">${art ? `<img src="${esc(art)}" alt="" onerror="this.hidden=true">` : ""}</span><span class="sg-copy"><small>Series guide</small><strong>${esc(savedItem.title)}</strong><em>${epInfo ? `${epInfo.done}/${epInfo.total} episodes watched · ` : ""}Return to full season list ›</em></span></button>`; })() : "";
       const reactionCard = "";
@@ -248,7 +294,7 @@
       const body = section.kind === "carousel" || section.kind === "people"
         ? `<div class="detail-carousel">${items.map((entry, entryIndex) => {
             const href = safeUrl(entry.url);
-            const image = detailImageSource(localImageAt(item, `cachedDetails.sections.${sectionIndex}.items.${entryIndex}.image`) || localImageAt(item, `imageUrl:${entry.image || entry.url || ""}`) || entry.image);
+            const image = detailImageSource(localImageAt(item, `cachedDetails.sections.${sectionIndex}.items.${entryIndex}.image`) || localImageAt(item, `imageUrl:${entry.image || entry.url || ""}`) || entry.image, true);
             const isCast = section.kind === "people" || /^(cast|characters|staff|guest cast|guest crew)/i.test(section.title || "");
             const placeholder = isCast ? `<svg class="person-placeholder" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/></svg>` : "";
             const art = image ? detailImageMarkup(item, image, entry.title || "", "detail-art-image") : placeholder;
@@ -261,12 +307,12 @@
         : section.kind === "episodes" ? episodeGuide(section, items, watchedIds, canToggleEpisodes, item, sectionIndex, imageButton)
         : section.kind === "gallery"
         ? `<div class="detail-gallery">${items.map((entry, entryIndex) => {
-            const image = detailImageSource(localImageAt(item, `cachedDetails.sections.${sectionIndex}.items.${entryIndex}.image`) || localImageAt(item, `imageUrl:${entry.image || entry.url || ""}`) || entry.image || entry.url);
+            const image = detailImageSource(localImageAt(item, `cachedDetails.sections.${sectionIndex}.items.${entryIndex}.image`) || localImageAt(item, `imageUrl:${entry.image || entry.url || ""}`) || entry.image || entry.url, true);
             return image ? imageButton(image, entry.title || "Screenshot", `<img src="${esc(image)}" alt="${esc(entry.title || "Source image")}" loading="lazy" decoding="async" onerror="this.hidden=true"><span>${esc(entry.title || "")}</span>`, "detail-gallery-image") : "";
           }).join("")}</div>`
         : `<div class="detail-source-list">${items.map((entry, entryIndex) => {
             const href = safeUrl(entry.url);
-            const image = detailImageSource(localImageAt(item, `cachedDetails.sections.${sectionIndex}.items.${entryIndex}.image`) || localImageAt(item, `imageUrl:${entry.image || ""}`) || entry.image);
+            const image = detailImageSource(localImageAt(item, `cachedDetails.sections.${sectionIndex}.items.${entryIndex}.image`) || localImageAt(item, `imageUrl:${entry.image || ""}`) || entry.image, true);
             const title = esc(entry.title || "Untitled");
             const episodeId = String(entry.id ?? entry.title ?? "");
             const watched = watchedIds.has(episodeId);
@@ -284,14 +330,19 @@
     };
 
     function renderDetails() {
+      // The season accordion already owns its shell. Build only the requested
+      // episode guide when filling a lazy season panel, instead of rendering
+      // and reparsing the entire multi-section detail page on every expansion.
+      if (context.detailSeasonOnly) return renderLazyEpisodeSeason();
       if (context.detailRef) return renderRefPage();
       const item = detailPreview || context.itemById?.(detailItemId) || items.find(row => row.id === detailItemId);
       if (!item) return `<div class="empty-state"><strong>That entry is no longer in your library.</strong><button class="button secondary" data-go="${esc(detailReturnPage)}">Back to library</button></div>`;
 
       const source = window.SplitAppMetadata.providers.find(row => row.key === (item.metadataSource || item.source));
       const loaded = detailData || {};
-      const image = detailImageSource(item.customCover || availableLocalImage(item.localThumbnailData) || availableLocalImage(item.localPortraitData) || localImageAt(item, "image") || localImageAt(item, `imageUrl:${item.image || loaded.portraitImage || loaded.image || ""}`) || localImageAt(item, "cachedDetails.portraitImage") || localImageAt(item, "cachedDetails.image") || loaded.portraitImage || loaded.image || item.image);
-      const landscape = detailImageSource(localImageAt(item, "cachedDetails.landscapeImage") || localImageAt(item, "cachedDetails.backgroundImage") || localImageAt(item, `imageUrl:${item.backdrop || loaded.landscapeImage || loaded.backgroundImage || ""}`) || loaded.landscapeImage || loaded.backgroundImage);
+      const image = detailImageSource(item.customCover || availableLocalImage(item.localThumbnailData) || availableLocalImage(item.localPortraitData) || localImageAt(item, "image") || localImageAt(item, `imageUrl:${item.image || loaded.portraitImage || loaded.image || ""}`) || localImageAt(item, "cachedDetails.portraitImage") || localImageAt(item, "cachedDetails.image") || loaded.portraitImage || loaded.image || item.image, true);
+      const landscape = detailImageSource(localImageAt(item, "cachedDetails.landscapeImage") || localImageAt(item, "cachedDetails.backgroundImage") || localImageAt(item, `imageUrl:${item.backdrop || loaded.landscapeImage || loaded.backgroundImage || ""}`) || loaded.landscapeImage || loaded.backgroundImage, true);
+      const heroBackdrop = landscape ? detailImageMarkup(item, landscape, `${item.title} background`, "detail-background-image") : "";
       const hasSummary = Boolean(loaded.description || item.description || item.summary);
       const summary = loaded.description || item.description || item.summary || "No description is available for this entry yet.";
       const sourceUrl = safeUrl(loaded.url || item.url || item.providerUrl);
@@ -310,7 +361,12 @@
       const castSectionRe = /^(cast|characters|staff|crew|people|guest cast|guest crew)(?:\b|\s)/i;
       const hasSavedCast = (loaded.sections || []).some(section => section?.items?.length && (section.kind === "people" || castSectionRe.test(section.title || "")));
       // Cast & crew is never saved: it is fetched on demand (lazy) while online and kept only for this visit.
-      const sections = [...(loaded.sections || []), ...(hasSavedCast ? [] : context.detailCastSections || [])].filter(section => section && section.items?.length);
+      const sourceSections = loaded.sections || [];
+      const sections = [...sourceSections, ...(hasSavedCast ? [] : context.detailCastSections || [])].filter(section => section && section.items?.length);
+      // Section identities in the DOM must address the original cached array.
+      // Filtering empty sections changes their display ordinal and can make a
+      // lazy season request select an unrelated section (or no section).
+      const cachedSectionIndex = new Map(sourceSections.map((section, index) => [section, index]));
       const canProgress = !detailPreview;
       const popupImageButton = (src, label, content, className = "") => src
         ? `<button type="button" class="detail-image-trigger ${className}" data-detail-image-src="${esc(src)}" data-detail-image-label="${esc(label)}" aria-label="View ${esc(label)}">${content.replace(/<img\b[^>]*>/i, detailImageMarkup(item, src, label, "detail-art-image"))}</button>`
@@ -318,7 +374,7 @@
       const hasLocalPoster = Boolean(item.thumbnailPath && !item.localThumbnailData && !item.localPortraitData && !item.customCover);
       const posterFallback = `<div class="detail-image-placeholder" hidden>${esc(category(item.category)?.icon || "✦")}</div>`;
       const posterMarkup = renderImage
-        ? renderImage(item, image, `${item.title} cover`, posterFallback, "detail-image")
+        ? renderImage(item, image, `${item.title} cover`, posterFallback, "detail-image", null, item, false, "details")
         : `<img class="detail-image" src="${esc(image)}" alt="${esc(item.title)} cover" onerror="this.hidden=true">`;
       const detailImage = image || hasLocalPoster
         ? `<button type="button" class="detail-image-trigger detail-cover-trigger" data-detail-image-src="${esc(image)}" data-detail-image-label="${esc(item.title)} cover" aria-label="View ${esc(item.title)} cover">${posterMarkup}</button>`
@@ -336,7 +392,7 @@
         if (item.category === "series" || item.category === "movie") statuses.splice(0, statuses.length, ...statuses.filter(name => shown.includes(name)), ...shown.filter(name => !base.includes(name)));
       }
       const watchedSet = new Set((item.watchedEpisodeIds || []).map(String));
-      const indexedSections = sections.map((section, index) => ({ section, index })).filter(({ section }) => Array.isArray(section.items) && section.items.length > 0), taken = new Set();
+      const indexedSections = sections.map((section, displayIndex) => ({ section, index: cachedSectionIndex.get(section) ?? sourceSections.length + displayIndex })).filter(({ section }) => Array.isArray(section.items) && section.items.length > 0), taken = new Set();
       const takeSlot = pattern => indexedSections.filter(({ section, index }) => !taken.has(index) && pattern.test(section.title || "") && taken.add(index));
       const takeSlotPeek = pattern => indexedSections.some(({ section, index }) => !taken.has(index) && pattern.test(section.title || ""));
       const castSection = section => section.kind === "people" || /^(cast|characters|staff|guest cast|guest crew)(?:\b|\s)/i.test(section.title || "");
@@ -355,6 +411,20 @@
         media: !slots.media.some(({ section }) => section.kind !== "gallery" || (section.items || []).some(entry => safeImage(entry.image || entry.url))) ? `<section class="detail-section detail-skeleton-block" aria-hidden="true"><h3>Images</h3><div class="detail-skeleton-art">${loadingLines(3, ["100%", "100%", "100%"])} </div></section>` : "",
         episodes: item.category === "series" && !slots.episodes.length ? `<section class="detail-section detail-skeleton-block" aria-hidden="true"><h3>Episodes</h3><div class="detail-skeleton-episodes">${loadingLines(3, ["100%", "100%", "100%"])} </div></section>` : ""
       } : { synopsis: "", facts: "", media: "", episodes: "" };
+      const hasRatingTab = slots.ratings.length > 0 || (loaded.ratingBreakdown || []).length > 0 || (item.category === "movie" && Number(loaded.rating) > 0);
+      const hasEpisodeGuide = slots.episodes.length > 0 || Boolean(detailPlaceholders.episodes);
+      const movieHasMedia = item.category === "movie" && Boolean(slots.media.length || loaded.trailer?.url || detailPlaceholders.media);
+      const hasTabs = item.category === "movie" || item.category === "series" || slots.episodes.length > 0 || slots.ratings.length > 0;
+      const availableTabs = item.category === "movie"
+        ? new Set(["overview", "details", ...(movieHasMedia ? ["media"] : []), ...(hasRatingTab ? ["ratings"] : []), ...(slots.cast.length || castLazy ? ["cast"] : [])])
+        : new Set(["overview", ...(item.category === "series" && hasEpisodeGuide ? ["episodes"] : []), ...(hasRatingTab ? ["ratings"] : []), ...(slots.cast.length || castLazy ? ["cast"] : [])]);
+      const activeTab = availableTabs.has(context.detailTab) ? context.detailTab : canProgress && item.category === "series" && hasEpisodeGuide ? "episodes" : "overview";
+      const needsOverview = !hasTabs || activeTab === "overview";
+      const needsDetails = !hasTabs || activeTab === "details" || (item.category === "series" && activeTab === "overview");
+      const needsMedia = !hasTabs || activeTab === "media" || (item.category === "series" && activeTab === "overview");
+      const needsEpisodes = !hasTabs || activeTab === "episodes";
+      const needsRatings = !hasTabs || activeTab === "ratings";
+      const needsCast = !hasTabs || activeTab === "cast";
       const part = {
         legacyProgress: canProgress ? (() => {
           const cat = category(item.category) || {}, stepSize = cat.step || 1, short = cat.unit === "minutes" ? "m" : "ep";
@@ -366,10 +436,10 @@
           return `<section class="detail-progress-card progress-console"><div class="pc-top-row"><div class="pc-big-ratio"><b>${progress}</b>${goal ? `/${goal}` : ""} <small>${esc(short === "m" ? "min" : "ep")}</small> <span>${goal ? `${percent}%` : ""}</span></div><span class="pc-remaining">${goal ? (leftUnits ? `${fmtLeft || `${leftUnits} ${esc(unit)}`} left` : "Completed") : ""}</span></div><div class="progress-line pc-bar-track"><span style="width:${percent}%"></span></div>${goal ? "" : `<small class="pc-note">Edit the entry to set a total and track completion.</small>`}<div class="detail-quick-adjust pc-steppers"><span class="pc-step-label">${cat.unit === "minutes" ? "Runtime scrub" : "Quick adjust"}</span><div class="ios-stepper pc-step-group">${quick.map((amount, index) => `<button type="button"${index === 1 ? ' class="accent"' : ""} data-adjust-progress="${amount}">${amount < 0 ? "−" : "+"}${Math.abs(amount)}${short}</button>`).join("")}</div></div></section>`;
         })() : "",
         tracking: canProgress ? `<section class="detail-section detail-tracking-section"><h3>Tracking status</h3><div class="ios-pills detail-status-pills">${statuses.map(status => `<button type="button" class="ios-pill${status === item.status ? " active" : ""}" data-detail-status-btn="${esc(status)}">${esc(status)}</button>`).join("")}</div>${item.status === roles.done ? `<div class="detail-rewatch-row"><span>${Number(item.rewatchCount) || 0} rewatches</span><button type="button" class="button secondary small" data-rewatch>Log a rewatch</button></div>` : ""}</section><dialog class="choice-dialog detail-delete-dialog" id="detail-delete-dialog"><form method="dialog"><div class="choice-dialog-grabber"></div><h2>Delete ${esc(item.title)}?</h2><p>This removes the title from your collection.</p><footer class="choice-dialog-actions"><button type="button" class="button secondary" data-detail-delete-cancel>Cancel</button><button type="button" class="button primary" data-detail-delete-confirm>Delete</button></footer></form></dialog>` : "",
-        media: renderRows(slots.media.filter(({ section }) => section.kind !== "gallery" || (section.items || []).some(entry => safeImage(entry.image || entry.url)))) + detailPlaceholders.media,
+        media: needsMedia ? renderRows(slots.media.filter(({ section }) => section.kind !== "gallery" || (section.items || []).some(entry => safeImage(entry.image || entry.url)))) + detailPlaceholders.media : "",
         trailer: useSynopsisLayout ? "" : loaded.trailer && safeUrl(loaded.trailer.url) ? `<section class="detail-section"><h3>Official trailer</h3><a class="detail-trailer" href="${esc(safeUrl(loaded.trailer.url))}" target="_blank" rel="noopener noreferrer">${detailImageMarkup(item, loaded.trailer.image, "", "detail-art-image")}<span class="detail-trailer-play" aria-hidden="true">▶</span><strong>${esc(loaded.trailer.title || "Watch trailer")}</strong></a></section>` : (loaded.title || item.title) ? `<section class="detail-section"><h3>Trailer</h3><a class="detail-trailer-search" href="${esc(`https://www.youtube.com/results?search_query=${encodeURIComponent(`${loaded.title || item.title} ${loaded.year || item.year || ""} official trailer`.trim())}`)}" target="_blank" rel="noopener noreferrer"><span aria-hidden="true">▶</span><span>Find the trailer on YouTube</span><small>This source has no trailer link</small></a></section>` : "",
-        ratings: renderRows(slots.ratings),
-        episodes: renderRows(slots.episodes) + detailPlaceholders.episodes,
+        ratings: needsRatings ? renderRows(slots.ratings) : "",
+        episodes: needsEpisodes ? renderRows(slots.episodes) + detailPlaceholders.episodes : "",
         stores: (item.whereToWatchUrl && safeUrl(item.whereToWatchUrl) ? `<section class="detail-section detail-stores"><h3>Where to watch</h3><a class="button secondary small" href="${esc(safeUrl(item.whereToWatchUrl))}" target="_blank" rel="noopener noreferrer">Open streaming link ↗</a></section>` : "") + ((loaded.stores || []).length ? `<section class="detail-section detail-stores"><h3>Where to buy</h3><div class="detail-store-list">${loaded.stores.map(row => safeUrl(row.url) ? `<a class="button secondary small" href="${esc(safeUrl(row.url))}" target="_blank" rel="noopener noreferrer">${esc(row.name)} ↗</a>` : "").join("")}</div></section>` : ""),
         tags: (loaded.tags || []).length ? `<section class="detail-section detail-tags-section"><h3>Tags</h3><div class="detail-chips">${loaded.tags.map(tag => `<span>${esc(tag)}</span>`).join("")}</div></section>` : "",
         breakdown: (loaded.ratingBreakdown || []).length ? `<section class="detail-section detail-rating-breakdown"><h3>Player ratings${loaded.ratingCount ? ` · ${Number(loaded.ratingCount).toLocaleString()}` : ""}</h3><div class="rating-bar" role="img" aria-label="${esc(loaded.ratingBreakdown.map(row => `${row.label} ${row.percent}%`).join(", "))}">${loaded.ratingBreakdown.map((row, index) => `<span class="rating-seg rating-seg-${index % 4}" style="width:${Math.max(2, Number(row.percent) || 0)}%"></span>`).join("")}</div><div class="rating-legend">${loaded.ratingBreakdown.map((row, index) => `<span><i class="rating-seg-${index % 4}"></i>${esc(row.label)} <b>${esc(row.percent)}%</b></span>`).join("")}</div></section>` : "",
@@ -382,14 +452,14 @@
           const both = minimum.length && recommended.length;
           return `<section class="detail-section detail-requirements"><h3>System requirements</h3><div class="detail-table-wrap"><table class="detail-table req-table"><thead><tr><th scope="col"></th>${minimum.length ? "<th scope=\"col\">Minimum</th>" : ""}${recommended.length ? "<th scope=\"col\">Recommended</th>" : ""}</tr></thead><tbody>${labels.map(label => `<tr><th scope="row">${esc(label)}</th>${minimum.length ? `<td>${esc(get(minimum, label)) || "—"}</td>` : ""}${recommended.length ? `<td>${esc(get(recommended, label)) || "—"}</td>` : ""}</tr>`).join("")}</tbody></table></div>${both ? "" : ""}</section>`;
         })() : "",
-        cast: renderRows(slots.cast),
+        cast: needsCast ? renderRows(slots.cast) : "",
         languages: (loaded.languages || []).length ? `<details class="detail-section detail-collapsible detail-languages"><summary><h3>Languages (${loaded.languages.length})</h3><span aria-hidden="true">›</span></summary><div class="detail-table-wrap"><table class="detail-table lang-table"><thead><tr><th scope="col">Language</th><th scope="col">Interface</th><th scope="col">Full audio</th></tr></thead><tbody>${loaded.languages.map(row => `<tr><th scope="row">${esc(row.name)}</th><td class="lang-yes">✓</td><td class="${row.audio ? "lang-yes" : "lang-no"}">${row.audio ? "✓" : "—"}</td></tr>`).join("")}</tbody></table></div></details>` : "",
-        related: renderRows(slots.related),
+        related: needsOverview ? renderRows(slots.related) : "",
         other: renderRows(slots.other),
         links: links.length ? `<section class="detail-section detail-links-section"><h3>Links</h3><div class="detail-link-list">${links.map(link => `<a href="${esc(link.href)}" target="_blank" rel="noopener noreferrer">${esc(link.label || link.title || link.site || link.href)} ↗</a>`).join("")}</div></section>` : "",
-        overview: !hasSummary && detailLoading
+        overview: needsOverview ? (!hasSummary && detailLoading
           ? detailPlaceholders.synopsis
-          : `<section class="detail-section demo-overview-section"><h3>${useSynopsisLayout ? "Synopsis" : "Overview"}</h3><p class="detail-description">${esc(summary)}</p>${synopsisTrailer}</section>${detailPlaceholders.synopsis}`
+          : `<section class="detail-section demo-overview-section"><h3>${useSynopsisLayout ? "Synopsis" : "Overview"}</h3><p class="detail-description">${esc(summary)}</p>${synopsisTrailer}</section>${detailPlaceholders.synopsis}`) : ""
       };
       const epInfo = canProgress && item.category === "series" ? window.SplitAppLibrary.episodeInfo(item) : null;
       const unifiedProgress = epInfo ? (() => {
@@ -397,12 +467,20 @@
         const episodeSection = loaded.sections?.[episodeSectionIndex];
         const episodeIndexById = new Map((episodeSection?.items || []).map((entry, index) => [String(entry.id), index]));
         const focusIndex = epInfo.next ? epInfo.eps.findIndex(entry => String(entry.id) === String(epInfo.next.id)) : epInfo.eps.length - 1;
-        const cards = epInfo.eps.map((episode, index) => {
+        // Keep the always-visible tracking rail bounded for long-running shows.
+        // The full episode list is available in the Episodes tab, where season
+        // rows are rendered in chunks. Rendering every episode here duplicated
+        // the guide and could create thousands of DOM nodes on one detail page.
+        const trackingLimit = 8;
+        const trackingStart = Math.max(0, Math.min(epInfo.eps.length - trackingLimit, focusIndex - 2));
+        const trackingEpisodes = epInfo.eps.slice(trackingStart, trackingStart + trackingLimit);
+        const cards = trackingEpisodes.map((episode, localIndex) => {
+          const index = trackingStart + localIndex;
           const watched = epInfo.watched.has(String(episode.id));
           const sourceIndex = episodeIndexById.get(String(episode.id));
           const episodeImageUrl = isSeriesArtwork(item, episode.image) ? "" : episode.image;
           const sectionImageUrl = isSeriesArtwork(item, localImageAt(item, `cachedDetails.sections.${episodeSectionIndex}.items.${sourceIndex}.image`)) ? "" : localImageAt(item, `cachedDetails.sections.${episodeSectionIndex}.items.${sourceIndex}.image`);
-          const image = detailImageSource(savedEpisodeImage(item, episode) || sectionImageUrl || episodeImageUrl);
+          const image = detailImageSource(savedEpisodeImage(item, episode) || sectionImageUrl || episodeImageUrl, true);
           const episodeTitle = episode.title || `Episode ${episode.number}`;
           const media = image ? detailImageMarkup(item, image, `${episodeTitle} still`, "episode-art-image", episode) : `<span class="tracking-episode-placeholder" aria-hidden="true">▶</span>`;
           const open = refButton(episode.ref || { type: "episode", id: episode.id }, "tracking-episode-open", `<span class="tracking-episode-art">${media}</span><span class="tracking-episode-copy"><strong>S${String(episode.season).padStart(2, "0")} | E${String(episode.number).padStart(2, "0")}</strong><small>${esc(episodeTitle)}</small></span>`);
@@ -412,17 +490,13 @@
         }).join("");
         return `<section class="continue-tracking"><h2>Continue tracking</h2><div class="tracking-episode-rail" data-tracking-episode-rail aria-label="Episodes">${cards}</div></section>`;
       })() : part.legacyProgress;
-      const hasRatingTab = slots.ratings.length > 0 || (loaded.ratingBreakdown || []).length > 0 || (item.category === "movie" && Number(loaded.rating) > 0);
-      const hasTabs = item.category === "movie" || item.category === "series" || slots.episodes.length > 0 || slots.ratings.length > 0;
       const castPlaceholder = context.detailCastError
         ? `<section class="detail-section demo-list-section demo-cast-section" data-cast-lazy><h3>Cast &amp; crew</h3><p class="app-info">${esc(context.detailCastError)}</p><button type="button" class="button" data-cast-load>Try again</button></section>`
         : `<section class="detail-section demo-list-section demo-cast-section" data-cast-lazy aria-busy="${context.detailCastLoading ? "true" : "false"}"><h3>Cast &amp; crew</h3><div class="detail-carousel ref-skeleton-cast">${Array.from({ length: 4 }, () => `<div class="ref-skeleton-cast-row"><span class="ref-skeleton-avatar detail-skeleton-block"></span><span><span class="detail-skeleton-block" style="display:block;height:10px;width:70%;margin:6px 0"></span><span class="detail-skeleton-block" style="display:block;height:8px;width:45%"></span></span></div>`).join("")}</div><p class="app-info sr-only" role="status">Loading cast &amp; crew…</p></section>`;
       let detailBody;
       if (item.category === "movie") {
-        const movieHasMedia = Boolean(slots.media.length || loaded.trailer?.url || detailPlaceholders.media);
         const tabs = [["overview", "Overview"], ["details", "Details"], movieHasMedia && ["media", "Media"], hasRatingTab && ["ratings", "Ratings"], (slots.cast.length || castLazy) && ["cast", "Cast & Crew"]].filter(Boolean);
-        const activeTab = tabs.some(([key]) => key === context.detailTab) ? context.detailTab : "overview";
-        const panel = (key, html) => `<div class="detail-tab-panel" data-detail-panel="${key}"${activeTab === key ? "" : " hidden"}>${html}</div>`;
+        const panel = (key, html) => `<div class="detail-tab-panel" data-detail-panel="${key}"${activeTab === key ? "" : " hidden"}>${activeTab === key ? html : ""}</div>`;
         detailBody = `<div class="detail-tabs movie-detail-tabs" role="tablist">${tabs.map(([key, label]) => `<button type="button" role="tab" class="${activeTab === key ? "active" : ""}" aria-selected="${activeTab === key}" data-detail-tab="${key}">${label}</button>`).join("")}</div>`
           + panel("overview", [part.overview, part.tracking, part.related].join(""))
           + panel("details", [part.facts, part.tags, part.stores, part.requirements, part.languages, part.other, part.links].join(""))
@@ -430,10 +504,8 @@
           + (hasRatingTab ? panel("ratings", [part.ratings, part.communityRating, part.breakdown].join("")) : "")
           + ((slots.cast.length || castLazy) ? panel("cast", slots.cast.length ? part.cast : castPlaceholder) : "");
       } else if (hasTabs) {
-        const hasEpisodeGuide = slots.episodes.length > 0 || Boolean(detailPlaceholders.episodes);
         const tabs = [["overview", "Overview"], hasEpisodeGuide && ["episodes", "Episodes"], hasRatingTab && ["ratings", "Ratings"], (slots.cast.length || castLazy) && ["cast", "Cast & Crew"]].filter(Boolean);
-        const activeTab = tabs.some(([key]) => key === context.detailTab) ? context.detailTab : canProgress && hasEpisodeGuide ? "episodes" : "overview";
-        const panel = (key, html) => `<div class="detail-tab-panel" data-detail-panel="${key}"${activeTab === key ? "" : " hidden"}>${html}</div>`;
+        const panel = (key, html) => `<div class="detail-tab-panel" data-detail-panel="${key}"${activeTab === key ? "" : " hidden"}>${activeTab === key ? html : ""}</div>`;
         detailBody = `<div class="detail-tabs" role="tablist">${tabs.map(([key, label]) => `<button type="button" role="tab" class="${activeTab === key ? "active" : ""}" aria-selected="${activeTab === key}" data-detail-tab="${key}">${label}</button>`).join("")}</div>`
           + panel("overview", [part.overview, part.trailer, part.tracking, part.facts, item.category === "series" ? "" : part.tags, part.media, part.stores, part.requirements, part.languages, part.other, part.related, part.links].join(""))
           + (hasEpisodeGuide ? panel("episodes", part.episodes) : "")
@@ -446,7 +518,7 @@
       return `<div class="detail-page demo-cinema-page demo-title-page ${item.category === "series" ? "demo-show-page" : "demo-movie-page"}">
         <article class="detail-hero ios-hero">
           ${detailHeading}
-          <div class="ios-hero-bg"${(landscape || image) ? ` style="background-image:url('${esc(landscape || image)}')"` : ""}><span class="hero-source-badge"><i data-lucide="${item.category === "movie" ? "film" : "tv"}" aria-hidden="true"></i>${esc(source?.name || item.metadataSource || "ScreenMark")} • ${esc(category(item.category)?.singular || labelCategory(item.category))}</span></div>
+          <div class="ios-hero-bg">${heroBackdrop}<span class="hero-source-badge"><i data-lucide="${item.category === "movie" ? "film" : "tv"}" aria-hidden="true"></i>${esc(source?.name || item.metadataSource || "ScreenMark")} • ${esc(category(item.category)?.singular || labelCategory(item.category))}</span></div>
           <div class="ios-hero-body">
             ${image || hasLocalPoster ? detailImage : `<div class="detail-image-placeholder">${esc(category(item.category)?.icon || "✦")}</div>`}
             <div class="detail-hero-copy">

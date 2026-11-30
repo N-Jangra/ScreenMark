@@ -21,11 +21,16 @@
   // 2 undated lists those last two as "not announced", not as watchable. Undated episodes *before* the last dated one (old data
   // gaps) and series with no dates at all stay watchable. Tracked by object identity; nothing is written to the saved data.
   const unannounced = new WeakSet();
+  const annotatedEpisodeLists = new WeakMap();
   const annotateEpisodes = list => {
+    if (!Array.isArray(list)) return [];
+    const cached = annotatedEpisodeLists.get(list);
+    if (cached) return cached;
     const rows = (list || []).filter(entry => entry && entry.number).slice().sort((a, b) => (a.season - b.season) || (a.number - b.number));
     let lastDated = -1;
     rows.forEach((entry, index) => { if (episodeAirTime(entry) > 0) lastDated = index; });
     rows.forEach((entry, index) => { if (lastDated >= 0 && index > lastDated && !episodeAirTime(entry)) unannounced.add(entry); else unannounced.delete(entry); });
+    annotatedEpisodeLists.set(list, rows);
     return rows;
   };
   const isUnannounced = episode => unannounced.has(episode);

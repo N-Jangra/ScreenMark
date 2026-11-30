@@ -301,6 +301,7 @@ button.detail-carousel-card { all: unset; box-sizing: border-box; display: grid;
 
 
 .season-panel .episode-list { padding: 0; }
+.episode-load-more { display: block; margin: 8px auto 0; }
 .detail-heading-title { flex: 1; min-width: 0; margin: 0 10px; font-size: .8rem; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ep-watch-button { padding: 7px 12px; border: 1px solid var(--line); border-radius: 99px; background: var(--surface); color: var(--accent-text,var(--accent)); font-size: .74rem; font-weight: 750; cursor: pointer; }
 .ep-watch-button.is-watched { border-color: transparent; background: #16a34a; color: #fff; }
