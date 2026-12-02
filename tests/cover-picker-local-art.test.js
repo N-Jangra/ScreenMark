@@ -23,7 +23,7 @@ test("profile title art uses deferred per-image loading without full-page hydrat
   const source = fs.readFileSync(path.join(__dirname, "../frontend/pages/profile.js"), "utf8");
   assert.match(source, /resolvedScope = scope \|\| \(owner && \["series", "movie"\]\.includes\(owner\.category\) \? "profile" : ""\)/);
   assert.match(source, /editorTitleImage\(item, kind, esc, imageMarkup, "profile-cover"\)/);
-  assert.match(app, /localBatchPages = new Set\(\["series-watchlist", "movie-watchlist", "profile", "profile-cover", "series", "movies", "series-favorites", "movie-favorites", "details", "timeline"\]/);
+  assert.match(app, /localBatchPages = new Set\(\["series-watchlist", "movie-watchlist", "profile", "profile-cover", "series", "movies", "series-favorites", "movie-favorites", "details"\]/);
   assert.doesNotMatch(app, /hydrateProfileArt\(content\)/);
   assert.doesNotMatch(app, /function hydrateProfileArt\(/);
 });
@@ -47,11 +47,9 @@ test("Pick from series and Pick from movies only show titles in the chosen media
   assert.doesNotMatch(movies, /data-cover-title="cover" data-id="show"/);
 });
 
-test("timeline thumbnails participate in bounded local image recovery; statistics uses data-only activity rows", () => {
-  const timeline = fs.readFileSync(path.join(__dirname, "../frontend/pages/timeline.js"), "utf8");
+test("detail thumbnails use bounded local image recovery; statistics uses data-only activity rows", () => {
   const statistics = fs.readFileSync(path.join(__dirname, "../frontend/pages/statistics.js"), "utf8");
-  assert.match(timeline, /"timeline-thumb-image", null, game, true, "timeline"/);
-  assert.match(app, /"details", "timeline"\]\)/);
-  assert.match(timeline, /\.slice\(0, 120\)/);
+  assert.match(app, /"details"\]\)/);
+  assert.doesNotMatch(app, /"timeline"/);
   assert.doesNotMatch(statistics, /SplitAppImageMarkup|<img\b/);
 });

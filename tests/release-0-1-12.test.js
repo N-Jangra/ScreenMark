@@ -135,7 +135,7 @@ test("load more and fast scrolling stay ahead of the viewport", () => {
   const app = read("frontend/app.js");
   assert.match(app, /const buffer = viewport \* 2\.5/);
   assert.match(app, /const lead = Math\.max\(2, Math\.ceil\(viewport \/ metrics\.row\)\)/);
-  assert.equal((app.match(/rootMargin: "1800px 0px"/g) || []).length, 2);
+  assert.equal((app.match(/rootMargin: "1800px 0px"/g) || []).length, 1, "the collection load-more observer was removed with its handler");
   assert.match(app, /image\.decoding = "sync"; activateDeferredImage\(image\)/);
 });
 

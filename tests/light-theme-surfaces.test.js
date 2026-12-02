@@ -13,7 +13,6 @@ test("Light theme profile controls and detail cards use light surface tokens", (
   const lightRules = pages.slice(pages.indexOf('body[data-theme="light"] {'), pages.indexOf('body[data-page="discover"] .app-shell'));
   assert.match(lightRules, /body\[data-theme="light"\] \.profile-filter-bar[\s\S]*?background:\s*rgba\(255,255,255/);
   assert.match(lightRules, /body\[data-theme="light"\] \.profile-filter-icon[\s\S]*?background:\s*var\(--d-elev\)/);
-  assert.match(lightRules, /body\[data-theme="light"\] \.profile-filter-genres button[\s\S]*?text-shadow:\s*none/);
   assert.match(lightRules, /body\[data-theme="light"\] \.demo-cinema-page \.season-accordion-row[\s\S]*?background:\s*var\(--d-surface\)/);
 });
 

@@ -163,8 +163,7 @@ test("watchlist poster CSS defines a portrait grid and overlays instead of list 
   const css = fs.readFileSync(path.join(root, "frontend/styles/demo-pages.css"), "utf8");
   assert.match(css, /\.watchlist-content\.is-posters \.watchlist-section \{ grid-template-columns: repeat\(auto-fill,minmax\(108px,1fr\)\)/);
   assert.match(css, /\.watchlist-card\.is-poster-view \{[^}]*aspect-ratio: 2 \/ 3/s);
-  assert.match(css, /\.watchlist-poster-episode/);
-  assert.match(css, /\.watchlist-poster-progress > i/);
+  assert.doesNotMatch(css, /\.watchlist-poster-episode|\.watchlist-poster-progress/, "no demo-pages CSS for overlays the markup never renders");
 });
 
 test("profile cover images keep their title owner so Android can load local backdrop blobs", () => {

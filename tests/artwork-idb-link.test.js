@@ -8,6 +8,9 @@ const collectAllStart = backend.indexOf("  function collectAllImageCandidates(it
 const collectAllEnd = backend.indexOf("\n  const imageHash =", collectAllStart);
 const collectStart = backend.indexOf("  function collectImageCandidates(item) {");
 const collectEnd = backend.indexOf("\n  const imageHash =", collectStart);
+const imageHashStart = backend.indexOf("  const imageHash =");
+const imageHashEnd = backend.indexOf("\n  const imageCacheRef", imageHashStart);
+const imageHashSource = backend.slice(imageHashStart, imageHashEnd);
 const entryStart = backend.indexOf("  function artworkCacheEntries(item) {");
 const entryEnd = backend.indexOf("\n  async function syncFolderTree(", entryStart);
 const helperStart = backend.indexOf("  function artworkSignatureKey(source) {");
@@ -18,6 +21,15 @@ const relinkStart = backend.indexOf("  function relinkExistingArtwork(candidates
 const relinkEnd = backend.indexOf("\n  function hasCompleteArtworkRefs", relinkStart);
 const fileHelpersStart = backend.indexOf("  function artworkMimeType(fileName) {");
 const fileHelpersEnd = backend.indexOf("\n  function hasCompleteArtworkRefs", fileHelpersStart);
+const completeRefsStart = backend.indexOf("  function hasCompleteArtworkRefs(refs, candidates) {");
+const completeRefsEnd = backend.indexOf("\n  function readFolderImageHashes", completeRefsStart);
+const completeRefsSource = backend.slice(completeRefsStart, completeRefsEnd);
+const itemDirectoryStart = backend.indexOf("  function itemDirectoryName(item) {");
+const itemDirectoryEnd = backend.indexOf("\n  function categoryFolderKind(name)", itemDirectoryStart);
+const itemDirectorySource = backend.slice(itemDirectoryStart, itemDirectoryEnd);
+const folderIndexStart = backend.indexOf("  function folderIndexItem(item) {");
+const folderIndexEnd = backend.indexOf("\n  function hasSavedArtwork", folderIndexStart);
+const folderIndexSource = backend.slice(folderIndexStart, folderIndexEnd);
 
 test("detail artwork restores by URL when its old positional thumbnail key changed", async () => {
   const url = "https://images.example/shot.webp", blob = new Blob(["saved-art"], { type: "image/webp" });
@@ -28,7 +40,7 @@ test("detail artwork restores by URL when its old positional thumbnail key chang
     getThumbsBySignature: async signatures => { signatureRequests.push(signatures); return signatures.includes(url) ? [[url, blob]] : []; },
     putDetailArtwork: async rows => promoted.push(...rows)
   } };
-  const source = `${backend.slice(collectStart, collectEnd)}\n${backend.slice(entryStart, entryEnd)}\n${backend.slice(helperStart, helperEnd)}\n${backend.slice(loadStart, loadEnd)}\nreturn { artworkCacheEntries, loadItemImages };`;
+  const source = `${backend.slice(collectStart, collectEnd)}\n${imageHashSource}\n${backend.slice(entryStart, entryEnd)}\n${backend.slice(helperStart, helperEnd)}\n${backend.slice(loadStart, loadEnd)}\nreturn { artworkCacheEntries, loadItemImages };`;
   const { artworkCacheEntries, loadItemImages } = new Function("app", "window", "console", "getFolderUri", "blobAsBase64", source)(
     { key: "screenmark" }, window, console, async () => null, async () => "U0FWRUQ="
   );
@@ -43,7 +55,7 @@ test("detail artwork restores by URL when its old positional thumbnail key chang
 });
 
 test("artwork candidate cache reuses stable item entries and invalidates on detail changes", () => {
-  const entrySource = `${backend.slice(collectAllStart, collectAllEnd)}\n${backend.slice(entryStart, entryEnd)}\nreturn artworkCacheEntries;`;
+  const entrySource = `${backend.slice(collectAllStart, collectAllEnd)}\n${imageHashSource}\n${backend.slice(entryStart, entryEnd)}\nreturn artworkCacheEntries;`;
   const artworkCacheEntries = new Function("app", "window", entrySource)({ key: "screenmark" }, {});
   const item = { id: "cached-art", updatedAt: 1, cachedDetails: { fetchedAt: 10, sections: [{ kind: "gallery", items: [{ image: "https://images.example/one.webp" }] }] } };
   const first = artworkCacheEntries(item);
@@ -53,6 +65,11 @@ test("artwork candidate cache reuses stable item entries and invalidates on deta
   const refreshed = artworkCacheEntries(item);
   assert.notStrictEqual(refreshed, first);
   assert.deepEqual(refreshed.map(row => row.signature), ["https://images.example/one.webp", "https://images.example/two.webp"]);
+
+  const seasonal = { id: "seasonal-title", cachedDetails: { sections: [{ kind: "episodes", season: 3, items: [{ id: "episode-id", number: 1, image: "https://images.example/season-three.webp" }] }] } };
+  const episodeEntry = artworkCacheEntries(seasonal)[0];
+  assert.equal(episodeEntry.kind, "episode");
+  assert.equal(episodeEntry.packKey, "ep:seasonal-title:3:1", "section season metadata supplies a stable key when an episode row omits season");
 });
 
 test("cache-only artwork lookup checks IndexedDB before touching the selected folder", async () => {
@@ -65,7 +82,7 @@ test("cache-only artwork lookup checks IndexedDB before touching the selected fo
     getThumbsBySignature: async () => [],
     putDetailArtwork: async () => {}
   } };
-  const source = `${backend.slice(collectAllStart, collectAllEnd)}\n${backend.slice(collectStart, collectEnd)}\n${backend.slice(entryStart, entryEnd)}\n${backend.slice(helperStart, helperEnd)}\n${backend.slice(loadStart, loadEnd)}\nreturn { loadItemImages };`;
+  const source = `${backend.slice(collectAllStart, collectAllEnd)}\n${backend.slice(collectStart, collectEnd)}\n${imageHashSource}\n${backend.slice(entryStart, entryEnd)}\n${backend.slice(helperStart, helperEnd)}\n${backend.slice(loadStart, loadEnd)}\nreturn { loadItemImages };`;
   const { loadItemImages } = new Function("app", "imageStorage", "window", "console", "getFolderUri", "blobAsBase64", "detailedItem", source)(
     { key: "screenmark" }, "all", window, console, async () => { folderUriCalls++; return "selected-folder"; }, async () => "UE9TVEVS", async item => item
   );
@@ -85,7 +102,7 @@ test("batched local-art lookup reads only the requested sources for one title", 
     getThumbsBySignature: async signatures => { requested.push(...signatures); return []; },
     putDetailArtwork: async () => {}
   } };
-  const source = `${backend.slice(collectStart, collectEnd)}\n${backend.slice(entryStart, entryEnd)}\n${backend.slice(helperStart, helperEnd)}\n${backend.slice(loadStart, loadEnd)}\nreturn { loadItemImages };`;
+  const source = `${backend.slice(collectStart, collectEnd)}\n${imageHashSource}\n${backend.slice(entryStart, entryEnd)}\n${backend.slice(helperStart, helperEnd)}\n${backend.slice(loadStart, loadEnd)}\nreturn { loadItemImages };`;
   const { loadItemImages } = new Function("app", "window", "console", "getFolderUri", "blobAsBase64", source)(
     { key: "screenmark" }, window, console, async () => null, async () => "Q0FDSEVE"
   );
@@ -107,7 +124,7 @@ test("detail poster finds a cached TVmaze size variant by the same underlying ar
     getThumbsBySignature: async signatures => signatures.includes(saved) ? [[saved, blob]] : [],
     putDetailArtwork: async () => {}
   } };
-  const source = `${backend.slice(collectStart, collectEnd)}\n${backend.slice(entryStart, entryEnd)}\n${backend.slice(helperStart, helperEnd)}\n${backend.slice(loadStart, loadEnd)}\nreturn { artworkCacheEntries, loadItemImages };`;
+  const source = `${backend.slice(collectStart, collectEnd)}\n${imageHashSource}\n${backend.slice(entryStart, entryEnd)}\n${backend.slice(helperStart, helperEnd)}\n${backend.slice(loadStart, loadEnd)}\nreturn { artworkCacheEntries, loadItemImages };`;
   const { loadItemImages } = new Function("app", "window", "console", "getFolderUri", "blobAsBase64", source)(
     { key: "screenmark" }, window, console, async () => null, async () => "UE9TVEVS"
   );
@@ -125,7 +142,7 @@ test("local-only profile recovery reads one selected gallery image without mater
     getThumbs: async pairs => { requested.push(...pairs); return pairs.some(([key, sig]) => key.includes("sections") && sig === screenshot) ? [[pairs.find(([key, sig]) => key.includes("sections") && sig === screenshot)[0], blob]] : []; },
     getThumbsBySignature: async () => [], putDetailArtwork: async () => {}
   } };
-  const source = `${backend.slice(collectStart, collectEnd)}\n${backend.slice(entryStart, entryEnd)}\n${backend.slice(helperStart, helperEnd)}\n${backend.slice(loadStart, loadEnd)}\nreturn { artworkCacheEntries, loadItemImages };`;
+  const source = `${backend.slice(collectStart, collectEnd)}\n${imageHashSource}\n${backend.slice(entryStart, entryEnd)}\n${backend.slice(helperStart, helperEnd)}\n${backend.slice(loadStart, loadEnd)}\nreturn { artworkCacheEntries, loadItemImages };`;
   const { loadItemImages } = new Function("app", "window", "console", "getFolderUri", "blobAsBase64", source)(
     { key: "screenmark" }, window, console, async () => null, async () => "U0NSSU5F"
   );
@@ -145,26 +162,26 @@ test("folder gallery reads add a stable URL alias alongside positional paths", a
 test("offline folder lookup refreshes non-empty but incomplete root image links from the title index", async () => {
   const sourceUrl = "https://images.example/episode.webp", id = "offline-series", episodeId = "ep-1";
   const details = { sections: [{ kind: "episodes", items: [{ id: episodeId, image: sourceUrl }] }] };
-  const freshRefs = [{ paths: [["cachedDetails", "sections", 0, "items", 0, "image"], ["cachedDetails", "episodesById", episodeId, "image"]], fileName: ".image-11.webp", mimeType: "image/webp" }];
-  const item = { id, category: "series", metadataSource: "tvmaze", title: "Offline Series", image: "https://images.example/poster.webp", cachedDetails: details,
+  const freshRefs = [{ paths: [["cachedDetails", "sections", 0, "items", 0, "image"], ["cachedDetails", "episodesById", episodeId, "image"]], fileName: ".image-0.webp", mimeType: "image/webp" }];
+  const item = { id, category: "series", metadataSource: "tvmaze", title: "Offline Series", image: "https://images.example/poster.webp", cachedDetails: details, localImageFingerprint: "stale-fingerprint",
     localImageFiles: [{ paths: [["cachedDetails", "episodesById", episodeId, "image"]], fileName: ".image-6.webp", mimeType: "image/webp" }] };
-  const index = { id, cachedDetails: details, localImageFiles: freshRefs, thumbnailPath: "", thumbnailMime: "" };
+  const index = { id, cachedDetails: details, localImageFiles: freshRefs, thumbnailPath: "", thumbnailMime: "", localImageFingerprint: "new-fingerprint" };
   const reads = [];
-  const files = [{ name: "index.json", uri: "index" }, { name: ".image-11.webp", uri: "fresh-episode" }];
+  const files = [{ name: "index.json", uri: "index" }, { name: ".image-0.webp", uri: "fresh-episode" }, { name: ".image-1.webp", uri: "fresh-poster" }];
   const plugin = {
     listFiles: async () => ({ files }),
     readFile: async () => ({ content: JSON.stringify(index) }),
     readBinaryFile: async ({ uri }) => { reads.push(uri); return { base64Content: "AQID" }; }
   };
   const window = { Capacitor: { Plugins: { BackupFolder: plugin } }, SplitAppIDB: { getDetailArtwork: async () => [], getThumbs: async () => [] } };
-  const code = `${backend.slice(collectStart, collectEnd)}\n${backend.slice(entryStart, entryEnd)}\n${backend.slice(helperStart, helperEnd)}\n${backend.slice(loadStart, loadEnd)}\nreturn { loadItemImages };`;
-  const { loadItemImages } = new Function("app", "window", "console", "getFolderUri", "blobAsBase64", "detailedItem", "findItemFolder", code)(
-    { key: "screenmark" }, window, console, async () => "root", async () => "AQID", async value => value, async () => ({ uri: "title-folder" })
+  const code = `${itemDirectorySource}\n${folderIndexSource}\n${backend.slice(collectStart, collectEnd)}\n${imageHashSource}\n${backend.slice(fileHelpersStart, fileHelpersEnd)}\n${backend.slice(relinkStart, relinkEnd)}\n${backend.slice(entryStart, entryEnd)}\n${backend.slice(helperStart, helperEnd)}\n${completeRefsSource}\n${backend.slice(loadStart, loadEnd)}\nreturn { loadItemImages };`;
+  const { loadItemImages } = new Function("app", "folderTreeName", "imageStorage", "window", "console", "getFolderUri", "blobAsBase64", "detailedItem", "findItemFolder", "fileUriPath", code)(
+    { key: "screenmark" }, "screenmark-db", "all", window, console, async () => "root", async () => "AQID", async value => value, async () => ({ uri: "title-folder" }), async () => "tree/series/tvmaze/offline-series"
   );
   const result = await loadItemImages(item);
-  assert.equal(result[`imageUrl:${sourceUrl}`], "data:image/webp;base64,AQID");
-  assert.deepEqual(reads, ["fresh-episode"]);
-  assert.equal(item.localImageFiles[0].fileName, ".image-11.webp");
+  assert.equal(result[`imageUrl:${sourceUrl}`], "data:image/webp;base64,AQID", JSON.stringify({ result, reads, refs: item.localImageFiles }));
+  assert.deepEqual(reads, ["fresh-poster"]);
+  assert.equal(item.localImageFiles[0].fileName, ".image-0.webp");
 });
 
 test("image-only title folders relink cached artwork files and repair index.json without network access", async () => {
@@ -178,7 +195,7 @@ test("image-only title folders relink cached artwork files and repair index.json
     writeNestedFile: async value => writes.push(value)
   };
   const window = { Capacitor: { Plugins: { BackupFolder: plugin } }, SplitAppIDB: { getDetailArtwork: async () => [], getThumbs: async () => [] } };
-  const code = `${backend.slice(collectStart, collectEnd)}\n${backend.slice(fileHelpersStart, fileHelpersEnd)}\n${backend.slice(relinkStart, relinkEnd)}\n${backend.slice(entryStart, entryEnd)}\n${backend.slice(helperStart, helperEnd)}\n${backend.slice(loadStart, loadEnd)}\nreturn { loadItemImages };`;
+  const code = `${backend.slice(collectStart, collectEnd)}\n${imageHashSource}\n${backend.slice(fileHelpersStart, fileHelpersEnd)}\n${backend.slice(relinkStart, relinkEnd)}\n${backend.slice(entryStart, entryEnd)}\n${backend.slice(helperStart, helperEnd)}\n${completeRefsSource}\n${backend.slice(loadStart, loadEnd)}\nreturn { loadItemImages };`;
   const { loadItemImages } = new Function("app", "imageStorage", "window", "console", "getFolderUri", "blobAsBase64", "detailedItem", "folderIndexItem", "itemFolderPath", "findItemFolder", code)(
     { key: "screenmark" }, "all", window, console, async () => "root", async () => "AQID", async value => value,
     value => value, value => ["screenmark-db", value.category, value.metadataSource, value.id], async () => ({ uri: "title-folder" })
@@ -199,9 +216,9 @@ test("detail cover and backdrop can hydrate before large episode and gallery col
     getDetailArtwork: async pairs => { queried.push(...pairs.map(([key]) => key)); return pairs.map(([key]) => [key, blob]); },
     getThumbs: async () => [], getThumbsBySignature: async () => [], putDetailArtwork: async () => {}
   } };
-  const source = `${backend.slice(collectStart, collectEnd)}\n${backend.slice(entryStart, entryEnd)}\n${backend.slice(helperStart, helperEnd)}\n${backend.slice(loadStart, loadEnd)}\nreturn { artworkCacheEntries, loadItemImages };`;
-  const { loadItemImages } = new Function("app", "window", "console", "getFolderUri", "blobAsBase64", source)(
-    { key: "screenmark" }, window, console, async () => null, async () => "U0FWRUQ="
+  const source = `${backend.slice(collectStart, collectEnd)}\n${imageHashSource}\n${backend.slice(entryStart, entryEnd)}\n${backend.slice(helperStart, helperEnd)}\n${backend.slice(loadStart, loadEnd)}\nreturn { artworkCacheEntries, loadItemImages };`;
+  const { loadItemImages } = new Function("app", "imageStorage", "window", "console", "getFolderUri", "blobAsBase64", source)(
+    { key: "screenmark" }, "all", window, console, async () => null, async () => "U0FWRUQ="
   );
   const item = { id: "large-series", image: poster, backdrop, cachedDetails: { sections: [
     { kind: "episodes", title: "Episodes", items: [{ id: "ep-1", image: episode }] },
@@ -216,7 +233,7 @@ test("detail cover and backdrop can hydrate before large episode and gallery col
   queried.length = 0;
   const remaining = await loadItemImages(item, { skipCore: true, skipEpisodeStills: true });
   assert.ok(remaining[`imageUrl:${screenshot}`]);
-  assert.ok(!Object.keys(remaining).some(key => key.includes("episode") || key.includes("poster") || key.includes("backdrop")));
+  assert.ok(!Object.keys(remaining).some(key => key.includes("episode") || key.includes("poster") || key.includes("backdrop")), JSON.stringify(Object.keys(remaining)));
   assert.equal(queried.length, 1);
 });
 

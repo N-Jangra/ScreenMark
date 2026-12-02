@@ -33,7 +33,7 @@ test("Android encrypted records have an atomic app-specific files mirror and emp
   assert.match(nativeStoreSource, /CueMark\/ScreenMark\/records/);
   assert.match(nativeStoreSource, /Os\.rename\(/);
   assert.match(nativeStoreSource, /Map<String, JSONObject> byId/);
-  assert.match(nativeStoreSource, /getMirrorLocation/);
+  assert.doesNotMatch(nativeStoreSource, /getMirrorLocation/, "the unused mirror-location method was removed");
   assert.match(nativeStoreSource, /ensureMirror/);
   assert.match(nativeStoreSource, /syncMirrorBatch/);
   assert.match(nativeStoreSource, /finishLibraryMirrorSync/);

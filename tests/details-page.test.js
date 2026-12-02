@@ -8,6 +8,8 @@ const vm = require("node:vm");
 
 const metadataSource = fs.readFileSync(path.join(__dirname, "../frontend/backend/features/metadata.js"), "utf8");
 const pageSource = fs.readFileSync(path.join(__dirname, "../frontend/pages/details.js"), "utf8");
+const appSource = fs.readFileSync(path.join(__dirname, "../frontend/app.js"), "utf8");
+const backendSource = fs.readFileSync(path.join(__dirname, "../frontend/backend/app.js"), "utf8");
 
 function renderLoadingDetails(categoryKey, detailTab = "") {
   const window = {
@@ -293,18 +295,63 @@ test("continue tracking renders a small episode window around the next episode",
   assert.doesNotMatch(trackingRail, /Episode 1<\/small>/, "the rail does not render the entire season history");
 });
 
-test("Cast & Crew tab is a lazy placeholder while online and hidden while offline; cast is never needed in saved data", () => {
+test("Cast & Crew tab is lazy online and explains its online requirement offline", () => {
   const online = renderLoadedDetails("series", { castOnline: true });
   assert.match(online, /data-detail-tab="cast"/);
   assert.match(online, /data-cast-lazy/);
   const offline = renderLoadedDetails("series", { castOnline: false });
-  assert.doesNotMatch(offline, /data-detail-tab="cast"/);
-  assert.doesNotMatch(offline, /data-cast-lazy/);
+  assert.match(offline, /data-detail-tab="cast"/);
+  assert.match(offline, /Needs an internet connection/);
+  assert.match(offline, /data-cast-load>Try again/);
+  const app = fs.readFileSync(path.join(__dirname, "../frontend/app.js"), "utf8");
+  assert.match(app, /Needs an internet connection\. Cast, person, and character details are not saved for offline use/);
   const cast = [{ kind: "people", title: "Cast", items: [{ title: "Actor", meta: "Role" }] }];
   const loaded = renderLoadedDetails("movie", { castOnline: true, sections: cast });
   assert.match(loaded, /data-detail-tab="cast"/);
   assert.doesNotMatch(loaded, /data-cast-lazy/);
   assert.match(loaded, /Actor/);
+});
+
+test("offline person and character routes stop before provider requests and retry on reconnect", () => {
+  const start = appSource.indexOf("  async function loadDetailRef()");
+  const end = appSource.indexOf("  // Cast & crew is never stored", start);
+  assert.ok(start >= 0 && end > start);
+  const loader = appSource.slice(start, end);
+  const localOnly = loader.indexOf("const localOnly = prefs.metadataMode === \"offline\" || !navigator.onLine || referenceSourceUnavailable");
+  const offlineError = loader.indexOf("Needs an internet connection. Cast, person, and character details are not saved for offline use.");
+  const providerLoad = loader.indexOf("window.SplitAppDetails.loadRef(ref");
+  assert.ok(localOnly >= 0 && offlineError > localOnly && providerLoad > offlineError, "offline state is checked before the source request");
+  assert.match(appSource, /window\.addEventListener\("online", \(\) => \{ if \(page === "details"\) \{ render\(\); if \(detailRef\) loadDetailRef\(\);/);
+});
+
+test("portable storage removes cast data without changing the live detail response", () => {
+  const start = backendSource.indexOf("  function portableItem(");
+  const end = backendSource.indexOf("  function hasPersistedCast", start);
+  assert.ok(start >= 0 && end > start);
+  const portableItem = new Function(`${backendSource.slice(start, end)}\nreturn portableItem;`)();
+  const item = {
+    id: "cast-live",
+    facts: { cast: ["Live actor"] },
+    cachedDetails: {
+      raw: { Actors: "Live actor" },
+      facts: { cast: ["Live actor"] },
+      fields: [{ label: "Cast", value: "Live actor" }],
+      sections: [
+        { kind: "people", title: "Cast", items: [{ title: "Live actor", raw: { name: "Live actor" } }] },
+        { kind: "episodes", title: "Season 1", items: [{ id: "ep-1", raw: { Actors: "Live actor" } }] },
+        { kind: "gallery", title: "Gallery", items: [{ image: "https://image.example/still.jpg" }] }
+      ]
+    }
+  };
+  const stored = portableItem(item);
+  assert.equal(stored.cachedDetails.sections[0].items.length, 0, "empty people slot preserves following section indexes");
+  assert.equal(stored.cachedDetails.sections[1].items[0].raw, undefined);
+  assert.equal(stored.cachedDetails.raw, undefined);
+  assert.equal(stored.facts.cast, undefined);
+  assert.equal(stored.cachedDetails.facts.cast, undefined);
+  assert.equal(stored.cachedDetails.fields.length, 0);
+  assert.doesNotMatch(JSON.stringify(stored), /Live actor/);
+  assert.equal(item.cachedDetails.sections[0].items[0].title, "Live actor", "live data remains available for the current online visit");
 });
 
 test("detail tab panels let horizontal rails shrink so cast & crew scrolls sideways", () => {

@@ -36,15 +36,17 @@ test("metadata sync settings show separate Shows and Movies actions and status",
     metadataSyncState: { entries: [{ id: "s1", category: "series", status: "done" }, { id: "m1", category: "movie", status: "failed" }] },
     history: [], changeLog: [], esc, settingsGroup: "metadata-sync", settingsParam: "", navItems: []
   });
-  assert.match(html, /data-sync-section-category="series"[\s\S]*?Shows[\s\S]*?data-category="series" data-scope="needed"/);
+  assert.match(html, /data-metadata-sync-category="series"[^>]*>Shows/);
+  assert.match(html, /data-sync-section-category="series"[\s\S]*?data-category="series" data-scope="needed"/);
   const movieHtml = window.SplitAppPages.settings({
     config: { categories: [{ key: "series", label: "Shows" }, { key: "movie", label: "Movies" }] },
     prefs: {}, items: [{ id: "s1", category: "series" }, { id: "m1", category: "movie" }],
     metadataSyncState: { entries: [{ id: "s1", category: "series", status: "done" }, { id: "m1", category: "movie", status: "failed" }] },
     history: [], changeLog: [], esc, settingsGroup: "metadata-sync", settingsParam: "movie", navItems: []
   });
-  assert.match(movieHtml, /data-sync-section-category="movie"[\s\S]*?Movies[\s\S]*?data-category="movie" data-scope="needed"/);
-  assert.match(movieHtml, /0 finished · 0 remaining · 1 failed/);
+  assert.match(movieHtml, /data-metadata-sync-category="movie"[^>]*>Movies/);
+  assert.match(movieHtml, /data-sync-section-category="movie"[\s\S]*?data-category="movie" data-scope="needed"/);
+  assert.match(movieHtml, /Retry failed movies/);
   assert.doesNotMatch(html, /segmented-tabs[^]*?Metadata sync category/);
 });
 

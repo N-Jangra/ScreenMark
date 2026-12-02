@@ -6,7 +6,7 @@ const source = fs.readFileSync("frontend/backend/app.js", "utf8");
 
 test("selected-folder artwork mirroring does not discard URL-only saved titles", () => {
   assert.match(source, /if \(!candidates\.length && !hasSavedArtwork\(item\) && !hasInlineArtwork && !hasExistingArtwork\)/);
-  assert.match(source, /const image = await cachedImageForFolder\(item, candidate\)[\s\S]{0,180}await makeThumbnail\(candidate\.source\)/);
+  assert.match(source, /const image = await cachedImageForFolder\(item, candidate\)[\s\S]{0,180}await makeThumbnail\(candidate\.source, artworkEdgeFor\(candidate\)\)/);
 });
 
 test("folder mirror cache lookup accepts a matching URL-signature cache row", () => {
@@ -75,12 +75,25 @@ test("folder sync repairs image-only title folders by reusing stable artwork nam
   assert.match(source, /const folderLayoutMarker = "source-folders-v3\.json"/);
   assert.match(source, /const layoutReady = treeFiles\.some\(file => file\.name === folderLayoutMarker && file\.uri\)/);
   assert.match(source, /return layoutReady/);
+  assert.match(source, /const refsComplete = hasCompleteArtworkRefs\(indexedCandidateRefs, candidates\)\s*&& indexedCandidateRefs\.every/);
+  assert.match(source, /for \(const image of folderImageRefs\)/, "a partial title index must fall back to all artwork files available in the folder");
+});
+
+test("pack migration reads reused legacy image bytes before appending verified pack records", () => {
+  const start = source.indexOf("if (imageWritten && !localOnlyArtwork && plugin.packAppend");
+  const end = source.indexOf("// Local-only repair has no authority", start);
+  assert.ok(start >= 0 && end > start);
+  const packWrite = source.slice(start, end);
+  assert.match(packWrite, /if \(!base64Content && destinationItem\) \{[\s\S]*?existingFiles\.find\(row => row\.name === ref\.fileName && row\.uri\)[\s\S]*?plugin\.readBinaryFile\(\{ uri: existingFile\.uri, maxBytes: 16 \* 1024 \* 1024 \}\)/);
+  assert.match(packWrite, /if \(entries\.length\) \{\s*await plugin\.packAppend/);
+  assert.match(source, /const image = await plugin\.readBinaryFile\(\{ uri: sourceFile\.uri, maxBytes: 16 \* 1024 \* 1024 \}\)/, "legacy source reads are bounded before their bytes are copied to the destination and pack");
 });
 
 test("newly cached artwork is mirrored per title without pruning other selected-folder titles", () => {
   assert.match(source, /if \(cached && typeof activeFolderUri !== "undefined" && activeFolderUri\) syncFolderArtwork\(item\)\.catch\(/g);
   assert.match(source, /async function syncFolderTree\(payload, uri, \{ preserveUnlisted = false, localOnlyArtwork = false, targetItemOnly = false, onProgress \} = \{\}\)/);
   assert.match(source, /syncFolderTree\(\{ items: \[item\], history: \[\], preferences: \{\} \}, uri, \{ preserveUnlisted: true, targetItemOnly: true \}\)/);
+  assert.match(source, /const candidatesAreComplete = Boolean\(item\.cachedDetails && !item\.cachedDetails\.compact\) && imageStorage === "all";\s*if \(!localOnlyArtwork && candidatesAreComplete && candidates\.length && imageWritten && !imageDeferred\) \{\s*for \(const oldFile of existingFiles\)/, "incomplete or local-only artwork passes must preserve existing folder files");
   assert.match(source, /if \(plugin\.deleteFile && !preserveUnlisted\)/);
   assert.match(source, /if \(!preserveUnlisted && !targetItemOnly\) \{\s*const liveIds/);
   assert.match(source, /if \(!targetItemOnly && !preserveUnlisted && syncedIds\.size === pendingItems\.length\)/);
@@ -118,7 +131,7 @@ test("folder scanner recognizes artwork-only title folders in both supported lay
 test("folder repair uses local artwork only and exposes the ScreenMark repair action", () => {
   assert.match(source, /async function repairFolderArtwork\(items, onProgress\)/);
   assert.match(source, /localOnlyArtwork: true/);
-  assert.ok(source.includes("localOnlyArtwork && !/^data:image\\//i.test(candidate.source) ? null : await makeThumbnail(candidate.source)"));
+  assert.ok(source.includes("localOnlyArtwork && !/^data:image\\//i.test(candidate.source) ? null : await makeThumbnail(candidate.source, artworkEdgeFor(candidate))"));
   assert.match(source, /let completedItems = 0;\s*const reportProgress = \(\) => onProgress\?\.\(\+\+completedItems\)/);
   assert.match(source, /syncedIds\.add\(id\); hashes\[id\] = itemHash; reportProgress\(\); return;/);
   assert.match(source, /reportProgress\(\);\s*return;/);
