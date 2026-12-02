@@ -103,12 +103,6 @@ public class EncryptedStorePlugin extends Plugin {
     }
 
     @PluginMethod
-    public void getMirrorLocation(PluginCall call) {
-        try { call.resolve(new JSObject().put("path", mirrorDirectory().getParentFile().getAbsolutePath())); }
-        catch (Exception e) { call.reject("App data mirror is unavailable", e); }
-    }
-
-    @PluginMethod
     public void ensureMirror(PluginCall call) {
         new Thread(() -> {
             try {
@@ -214,38 +208,6 @@ public class EncryptedStorePlugin extends Plugin {
         }
     }
 
-    @PluginMethod
-    public void getState(PluginCall call) {
-        try {
-            SharedPreferences prefs = getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-            String packed = prefs.getString(VALUE, null);
-            if (packed == null) try { packed = readMirror(new File(mirrorDirectory().getParentFile(), "state.enc")); } catch (Exception ignored) { }
-            JSObject result = new JSObject();
-            result.put("exists", packed != null && !packed.isEmpty());
-            if (packed != null && !packed.isEmpty()) result.put("data", decrypt(packed));
-            call.resolve(result);
-        } catch (Exception e) {
-            call.reject("Could not decrypt local database", e);
-        }
-    }
-
-    @PluginMethod
-    public void setState(PluginCall call) {
-        String data = call.getString("data");
-        if (data == null) {
-            call.reject("Missing state data");
-            return;
-        }
-        try {
-            String packed = encrypt(data);
-            getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(VALUE, packed).apply();
-            try { synchronized (mirrorLock) { writeMirror(new File(mirrorDirectory().getParentFile(), "state.enc"), packed); } } catch (Exception ignored) { }
-            call.resolve(new JSObject().put("success", true));
-        } catch (Exception e) {
-            call.reject("Could not encrypt local database", e);
-        }
-    }
-
     /** Reads the item-level store used by current app versions. */
     @PluginMethod
     public void getItems(PluginCall call) {
@@ -348,15 +310,6 @@ public class EncryptedStorePlugin extends Plugin {
     }
 
     /** Removes only the pre-item-level snapshot after a verified migration. */
-    @PluginMethod
-    public void clearLegacyState(PluginCall call) {
-        getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().remove(VALUE).apply();
-            File external = getContext().getExternalFilesDir(null);
-            if (external != null) new File(external, "CueMark/ScreenMark/state.enc").delete();
-        call.resolve(new JSObject().put("success", true));
-    }
-
     @PluginMethod
     public void importPackedState(PluginCall call) {
         String packed = call.getString("packed");

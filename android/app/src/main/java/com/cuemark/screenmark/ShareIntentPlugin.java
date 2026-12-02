@@ -180,44 +180,6 @@ public class ShareIntentPlugin extends Plugin {
     }
 
     @PluginMethod
-    public void getInitialShare(PluginCall call) {
-        Intent intent = getActivity().getIntent();
-        JSObject result = new JSObject();
-        String text = extractText(intent);
-        if (text != null && !text.isEmpty()) {
-            result.put("text", text);
-            result.put("type", intent.getType() == null ? "" : intent.getType());
-            call.resolve(result);
-        } else {
-            result.put("text", "");
-            result.put("type", "");
-            call.resolve(result);
-        }
-    }
-
-    private String extractText(Intent intent) {
-        if (intent == null) return "";
-        String text = intent.getStringExtra(Intent.EXTRA_TEXT);
-        if (text != null && !text.isEmpty()) return text;
-        Uri data = intent.getData();
-        return data == null ? "" : data.toString();
-    }
-
-    @PluginMethod
-    public void shareText(PluginCall call) {
-        String text = call.getString("text", "");
-        String title = call.getString("title", "Share");
-        if (text.isEmpty()) { call.reject("Nothing to share."); return; }
-        Intent send = new Intent(Intent.ACTION_SEND);
-        send.setType("text/plain");
-        send.putExtra(Intent.EXTRA_TEXT, text);
-        Intent chooser = Intent.createChooser(send, title);
-        chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        getActivity().startActivity(chooser);
-        call.resolve();
-    }
-
-    @PluginMethod
     public void shareImage(PluginCall call) { withImage(call, "share"); }
 
     // Large files cross the WebView bridge slowly in one piece, so they are sent in small chunks.
@@ -312,42 +274,6 @@ public class ShareIntentPlugin extends Plugin {
                     } catch (Exception error) { call.reject("Could not open Android sharing.", error); }
                 });
             } catch (Exception error) { call.reject(error.getMessage() == null ? "Could not share the file." : error.getMessage(), error); }
-        });
-    }
-
-    @PluginMethod
-    public void shareFile(PluginCall call) {
-        String data = call.getString("data", "");
-        String mime = call.getString("mimeType", "application/pdf");
-        String ext = call.getString("extension", "pdf").replaceAll("[^A-Za-z0-9]", "");
-        String name = call.getString("filename", "ScreenMark").replaceAll("[^A-Za-z0-9._-]", "-").replaceAll("\\.+$", "");
-        String title = call.getString("title", "ScreenMark");
-        if (data.isEmpty()) { call.reject("Nothing to share."); return; }
-        final String safeName = name.isEmpty() ? "ScreenMark" : name;
-        imageExecutor.execute(() -> {
-            try {
-                byte[] bytes = android.util.Base64.decode(data, android.util.Base64.DEFAULT);
-                File directory = new File(getContext().getCacheDir(), "shared-images");
-                if (!directory.exists() && !directory.mkdirs()) throw new Exception("Could not prepare the file.");
-                File file = new File(directory, UUID.randomUUID() + "-" + safeName + "." + ext);
-                try (FileOutputStream output = new FileOutputStream(file)) { output.write(bytes); }
-                Uri uri = FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", file);
-                getActivity().runOnUiThread(() -> {
-                    try {
-                        Intent send = new Intent(Intent.ACTION_SEND);
-                        send.setType(mime);
-                        send.putExtra(Intent.EXTRA_STREAM, uri);
-                        send.putExtra(Intent.EXTRA_SUBJECT, title);
-                send.setClipData(ClipData.newUri(getContext().getContentResolver(), title, uri));
-                        send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                        Intent chooser = Intent.createChooser(send, "Share");
-                chooser.setClipData(ClipData.newUri(getContext().getContentResolver(), title, uri));
-                        chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                        getActivity().startActivity(chooser);
-                        call.resolve();
-                    } catch (Exception error) { call.reject("Could not open Android sharing.", error); }
-                });
-            } catch (Exception error) { call.reject(error.getMessage() == null ? "Could not process this file." : error.getMessage(), error); }
         });
     }
 
