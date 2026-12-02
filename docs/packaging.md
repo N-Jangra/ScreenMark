@@ -2,6 +2,26 @@
 
 This guide builds the Android APK, including the optional ARM64 Rust detail cache. The Rust library is optional at run time: on devices or browsers without it the app falls back to IndexedDB.
 
+## Run it locally in a browser (no APK)
+
+Use this to try changes quickly before packaging. The dev server also proxies metadata requests, so searches work in the browser.
+
+```bash
+cd z/ScreenMark
+npm install          # first time only
+npm run serve        # same as: node dev-server.js
+```
+
+Open the address it prints, normally <http://127.0.0.1:3000>. It starts at port 3000 and uses the next free port if that is busy; set `PORT=4000 npm run serve` to choose one.
+
+If a live server extension or `npm run serve` does not work:
+
+- Do not open `frontend/index.html` straight from disk for metadata searches; browsers block those requests from `file://`. Use the dev server instead.
+- If the port is taken, run `PORT=4000 npm run serve`.
+- If `npm run serve` fails, run `npm install` again and check that `node --version` is 18 or newer (the build tools use Node 20.11).
+- As a last resort, from `frontend/` run `python3 -m http.server 8080` and open <http://127.0.0.1:8080>. Pages load, but metadata searches that need the proxy will not work.
+- The Rust cache and Android folder features only run in the APK. In a browser the app uses IndexedDB.
+
 ## 1. What the build does
 
 `python3 compile_apk.py` runs these steps in order:
