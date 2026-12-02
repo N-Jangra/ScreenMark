@@ -2,6 +2,7 @@
 // IndexedDB remains authoritative; browser builds and unavailable ABIs use IDB.
 (() => {
   const warned = new Set();
+  const transportUsage = { lastRead: "none", synchronousReads: 0, directReads: 0, capacitorReads: 0 };
   const now = () => typeof performance !== "undefined" && typeof performance.now === "function" ? performance.now() : Date.now();
   async function gzipBase64(value) {
     if (typeof CompressionStream !== "function" || typeof TextEncoder !== "function" || typeof btoa !== "function") return null;
@@ -41,15 +42,16 @@
     if (transport !== "capacitor" && directTransportAvailable()) {
       try {
         const synchronous = await getDetailSync(item, revision, onTiming);
-        if (synchronous.available) return synchronous.value;
+        if (synchronous.available) { transportUsage.lastRead = "synchronous"; transportUsage.synchronousReads++; return synchronous.value; }
         const direct = await getDetailDirect(item, revision, onTiming);
-        if (direct.available) return direct.value;
+        if (direct.available) { transportUsage.lastRead = "direct"; transportUsage.directReads++; return direct.value; }
       } catch (error) {
         warnOnce("direct-read", error);
         if (transport === "direct") throw error;
       }
     } else if (transport === "direct") throw new Error("Experimental binary Rust transport is unavailable in this WebView");
     try {
+      transportUsage.lastRead = "capacitor"; transportUsage.capacitorReads++;
       let callMs = 0, nativeMs = 0;
       const callStarted = now();
       const result = await plugin.getDetail({ key: String(item.id), revision });
@@ -520,5 +522,5 @@
     }
     return output;
   }
-  window.SplitAppRustDataCore = Object.freeze({ configure, getDetails, putDetailsBatch, getDetailsBatch, putDetails, getDetailsBatchDirect, putDetailsBatchDirect, directTransportAvailable, removeDetail, removeDetailsBatch, clear, stats, memoryStats, revisionOf, sanitizeTransferRecords, planTransferPatches, setDirectChunkRowsForBenchmark(writeValue, readValue = writeValue) { const writeRows = Number(writeValue), readRows = Number(readValue); if (![4, 8, 16, 32, 64, 128, 256].includes(writeRows) || ![4, 8, 16, 32, 64, 128, 256].includes(readRows)) throw new RangeError("Unsupported benchmark chunk size"); directWriteChunkRows = writeRows; directReadChunkRows = readRows; }, setDirectPipelineForBenchmark(value) { const count = Number(value); if (![0, 1, 2, 4, 8].includes(count)) throw new RangeError("Unsupported benchmark pipeline concurrency"); directMaxInFlight = count; } });
+  window.SplitAppRustDataCore = Object.freeze({ configure, getDetails, putDetailsBatch, getDetailsBatch, putDetails, getDetailsBatchDirect, putDetailsBatchDirect, directTransportAvailable, getDiagnostics() { return { ...transportUsage }; }, removeDetail, removeDetailsBatch, clear, stats, memoryStats, revisionOf, sanitizeTransferRecords, planTransferPatches, setDirectChunkRowsForBenchmark(writeValue, readValue = writeValue) { const writeRows = Number(writeValue), readRows = Number(readValue); if (![4, 8, 16, 32, 64, 128, 256].includes(writeRows) || ![4, 8, 16, 32, 64, 128, 256].includes(readRows)) throw new RangeError("Unsupported benchmark chunk size"); directWriteChunkRows = writeRows; directReadChunkRows = readRows; }, setDirectPipelineForBenchmark(value) { const count = Number(value); if (![0, 1, 2, 4, 8].includes(count)) throw new RangeError("Unsupported benchmark pipeline concurrency"); directMaxInFlight = count; } });
 })();

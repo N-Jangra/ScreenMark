@@ -47,9 +47,14 @@
       const watched = Math.max(ids.size, Number(info?.done) || 0, Number(item.progress) || 0);
       episodes += watched; longestSeries = Math.max(longestSeries, watched); if (watched > 0) seriesStarted++; if (watched >= 50) longSeries++;
       if (info?.eps?.length) {
-        const seasons = new Map();
-        info.eps.forEach(ep => { const list = seasons.get(ep.season) || []; list.push(ep); seasons.set(ep.season, list); });
-        for (const list of seasons.values()) if (list.length && list.every(ep => info.watched.has(String(ep.id)))) seasonsDone++;
+        const compactSeasons = (item.cachedDetails?.sections || []).find(section => section.kind === "episodes")?.seasons;
+        if (Array.isArray(compactSeasons)) {
+          for (const season of compactSeasons) if (season.ids?.length && season.ids.every(id => ids.has(String(id)))) seasonsDone++;
+        } else {
+          const seasons = new Map();
+          info.eps.forEach(ep => { const list = seasons.get(ep.season) || []; list.push(ep); seasons.set(ep.season, list); });
+          for (const list of seasons.values()) if (list.length && list.every(ep => info.watched.has(String(ep.id)))) seasonsDone++;
+        }
       }
     });
     const moviesDone = titles.filter(item => item.category === "movie" && (item.status === doneStatus || (Number(item.goal) > 0 && Number(item.progress) >= Number(item.goal)))).length;
@@ -281,5 +286,5 @@
     return { blob, filename: `${row.id}.png`, title: `${row.title} badge` };
   };
   window.SplitAppPages.achievements = page;
-  window.SplitAppAchievements = { metrics, entries, progression, unlocks, recent, stamp, levelName, levelTable, shareImage, insignia, insigniaSpec, groups: ALL_GROUPS };
+  window.SplitAppAchievements = { metrics, entries, progression, unlocks, recent, stamp, shareImage, insignia, insigniaSpec };
 })();

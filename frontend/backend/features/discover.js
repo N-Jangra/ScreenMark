@@ -720,5 +720,5 @@
   }
   // Keep only entry points consumed by the app and detail controller. Provider
   // helpers such as result/textFromHtml remain private implementation details.
-  window.SplitAppDiscovery = Object.freeze({ sourceHealth: sourceHealthOf, search, searchSource, trending, testCustomSource, loadCustomDetails, requestJson, sourceText, tmdbGet, tvdbGet, encode, imageUrl });
+  window.SplitAppDiscovery = Object.freeze({ search, searchSource, trending, testCustomSource, loadCustomDetails, requestJson, sourceText, tmdbGet, tvdbGet, encode, imageUrl });
 })();

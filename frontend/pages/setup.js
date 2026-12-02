@@ -62,5 +62,5 @@
     const { setup: state, esc } = context, all = stepsFor(state), step = all[state.step];
     return `<section class="setup-page"><header class="setup-header"><button type="button" class="setup-back" data-setup-back aria-label="Back" ${state.step === 0 ? "hidden" : ""}><i data-lucide="chevron-left" aria-hidden="true"></i></button><span class="setup-step">${state.mode ? "Favorites" : `Step ${state.step + 1} of ${all.length}`}</span><button type="button" class="setup-later" data-setup-skip>Later</button><h1>${esc(step.title)}</h1><p>${esc(step.subtitle)}</p></header><label class="setup-search"><i data-lucide="search" aria-hidden="true"></i><input type="search" data-setup-search value="${esc(state.query)}" placeholder="Search ${step.category === "movie" ? "movies" : "shows"}" autocomplete="off" aria-label="Search"></label><div id="setup-grid">${grid(state, esc)}</div><footer class="setup-footer"><button type="button" class="setup-next" data-setup-next>${esc(footerLabel(state))}</button></footer></section>`;
   };
-  window.SplitAppSetup = { steps: STEPS, stepsFor, grid, footerLabel, resolveStatus, mergeSearchResults, searchIncrementally, samePick };
+  window.SplitAppSetup = { stepsFor, grid, footerLabel, resolveStatus, mergeSearchResults, searchIncrementally };
 })();

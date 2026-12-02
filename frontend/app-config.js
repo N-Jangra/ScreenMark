@@ -2,10 +2,8 @@ window.APP_CONFIG = {
   "name": "ScreenMark",
   "key": "screenmark",
   "tagline": "Keep your movies and TV progress in one place.",
-  "addLabel": "title",
   "noun": "title",
   "nounPlural": "titles",
-  "discoverNoun": "movie or series",
   "progressLabel": "Episode Increment",
   "statusRoles": { "queued": "Watchlist", "active": "In Progress", "hold": "On Hold", "dropped": "Dropped", "done": "Completed" },
   "categories": [
@@ -36,5 +34,5 @@ window.APP_CONFIG = {
       "statuses": ["Watchlist", "In Progress", "On Hold", "Dropped", "Completed"]
     }
   ],
-  "version": "0.2.2"
+  "version": "0.2.3"
 };
