@@ -88,8 +88,8 @@ body[data-theme="light"] .app-shell { background: #f8fafc; }
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
 }
-.topbar h1, .section-heading h2, .section-heading h3, .settings-group > h2,
-.topbar h1 {
+.topbar h1,
+.topbar h1  {
   background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 72%, white));
   -webkit-background-clip: text;
   background-clip: text;
@@ -97,9 +97,7 @@ body[data-theme="light"] .app-shell { background: #f8fafc; }
 }
 .eyebrow { color: var(--muted); }
 
-
-
-.item-card, .discover-card, .stat-card, .settings-list, .empty-state, .detail-card {
+ .settings-list, .empty-state, .detail-card  {
   border-color: var(--line);
   background: var(--surface);
   box-shadow: var(--shadow);
@@ -107,11 +105,9 @@ body[data-theme="light"] .app-shell { background: #f8fafc; }
   -webkit-backdrop-filter: blur(14px);
 }
 
-.discover-card, .detail-card { border-radius: 20px; }
+ .detail-card  { border-radius: 20px; }
 
-
-
-.muted, .item-copy p, .section-heading p { color: var(--muted); }
+.muted { color: var(--muted); }
 .status-pill, .tag, .chip, .setting-control {
   border-color: var(--line);
   background: var(--surface-2);
@@ -124,9 +120,8 @@ body[data-theme="light"] .app-shell { background: #f8fafc; }
   box-shadow: 0 6px 16px color-mix(in srgb, var(--accent) 22%, transparent);
   color: #fff;
 }
-.button.secondary, .button.ghost { border: 1px solid var(--line); background: var(--surface-2); color: var(--legacy-text); }
-body[data-theme="light"] .button.secondary,
-body[data-theme="light"] .button.ghost { color: #343943; }
+.button.secondary { border: 1px solid var(--line); background: var(--surface-2); color: var(--legacy-text); }
+body[data-theme="light"] .button.secondary { color: #343943; }
 .search-box { border-color: var(--line); background: var(--surface); }
 .search-box input { color: var(--legacy-text); }
 body[data-theme="light"] .search-box input { color: #20242b; }

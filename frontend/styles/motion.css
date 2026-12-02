@@ -14,7 +14,6 @@
 body[data-nav-dir=forward] #page-content.page-route-enter{animation:sp-in-fwd calc(var(--speed,180ms) * 1.25) var(--ease-out) both}
 body[data-nav-dir=back] #page-content.page-route-enter{animation:sp-in-back calc(var(--speed,180ms) * 1.25) var(--ease-out) both}
 
-
 /* ---- Sheets, dialogs, backdrops ---- */
 .choice-dialog[open]{animation:sp-sheet-up calc(var(--speed,180ms) * 1.9) var(--ease-spring) both}
 #setting-picker-dialog[open]{animation-duration:calc(var(--speed,180ms) * 1.35);animation-timing-function:var(--ease-out)}
@@ -29,16 +28,15 @@ dialog::backdrop{animation:sp-fade calc(var(--speed,180ms) * 1.4) ease both}
 @media(min-width:768px){.choice-dialog[open],dialog.ios-action-sheet[open]{animation-name:sp-pop}}
 
 /* ---- Micro-interactions ---- */
-.button,button,[role=button],a.demo-poster-open,.ios-pill,.icon-button,.nav-button,.sidebar-nav-button,.card-menu-button,.icon-picker-option,.entry-status-option{transition:transform calc(var(--speed,180ms) * .7) var(--ease-out),background-color var(--speed,180ms) var(--ease-in-out),color var(--speed,180ms) var(--ease-in-out),opacity var(--speed,180ms) var(--ease-in-out)}
+.button,button,[role=button],a.demo-poster-open,.ios-pill,.icon-button,.nav-button,.sidebar-nav-button,.icon-picker-option,.entry-status-option {transition:transform calc(var(--speed,180ms) * .7) var(--ease-out),background-color var(--speed,180ms) var(--ease-in-out),color var(--speed,180ms) var(--ease-in-out),opacity var(--speed,180ms) var(--ease-in-out)}
 button:active,[role=button]:active,a.demo-poster-open:active,.ios-pill:active{transform:scale(.97)}
 :is(.item-card,.discover-card,.demo-poster-tile,.demo-up-next-card,.detail-section,.detail-card,.season-card,.series-guide-card,.ep-checkin-card,.stats-overview-tile,.stats-destination,.stats-panel,.timeline-day-card,.timeline-month-group,.timeline-item,.episode-row,.season-panel,.stats-activity-panel,.stats-activity-entry,.add-main-card,.add-metadata-section){transition:transform calc(var(--speed,180ms) * .7) var(--ease-out),border-color var(--speed,180ms) var(--ease-in-out)}
 :is(.item-card,.discover-card,.demo-poster-tile,.demo-up-next-card):active{transform:scale(.985)}
 .nav-button.active .nav-icon{animation:sp-fab calc(var(--speed,180ms) * 1.6) var(--ease-spring) both}
-.progress-line span,.bar-track span,.demo-up-next-progress i,.stats-overview-progress i,.season-progress i{transition:width calc(var(--speed,180ms) * 1.8) var(--ease-out)}
+.progress-line span,.demo-up-next-progress i {transition:width calc(var(--speed,180ms) * 1.8) var(--ease-out)}
 .toast{transition:transform calc(var(--speed,180ms) * 1.4) var(--ease-spring),opacity var(--speed,180ms) ease}
 
 /* ---- Performance: skip layout/paint of off-screen groups & cards ---- */
-
 
 /* Keep page-level fixed controls anchored to the viewport and let native scroll anchoring
    compensate as images load; layout containment here can detach them on Android WebView. */
@@ -47,7 +45,7 @@ button:active,[role=button]:active,a.demo-poster-open:active,.ios-pill:active{tr
 /* ---- Low-memory devices: drop blur/shadows, shorten everything ---- */
 html[data-lowend=true]{--speed:min(var(--speed,180ms),120ms)}
 html[data-lowend=true] *{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
-html[data-lowend=true] .item-card,html[data-lowend=true] .ios-card,html[data-lowend=true] .detail-section,html[data-lowend=true] .detail-hero{box-shadow:none!important}
+html[data-lowend=true] .ios-card,html[data-lowend=true] .detail-section,html[data-lowend=true] .detail-hero {box-shadow:none!important}
 html[data-lowend=true] .topbar,html[data-lowend=true] .detail-page-heading,html[data-lowend=true] .add-entry-heading,html[data-lowend=true] .choice-dialog-header,html[data-lowend=true] .app-sidebar{background:var(--surface)!important}
 html[data-lowend=true] .nav-button.active .nav-icon{animation:none}
 html[data-lowend=true] .ios-hero-bg::after{backdrop-filter:none}
@@ -89,7 +87,7 @@ dialog,.setting-picker-list,.import-preview-list ul{overscroll-behavior:contain}
     -webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;scroll-behavior:smooth;touch-action:pan-x pan-y
   }
   body .demo-title-page .tracking-episode-rail{scroll-behavior:auto;scroll-snap-type:x mandatory}
-  .topbar,.bottom-bar,.detail-page-heading,.settings-subpage-heading,.timeline-filters{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+  .topbar,.bottom-bar,.detail-page-heading,.settings-subpage-heading {-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
 }
 @media(max-width:767px){html{scrollbar-gutter:auto}}
 html[data-perf="low"] #page-content.page-route-enter{animation:none!important}
