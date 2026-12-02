@@ -120,8 +120,8 @@ test("session poster cache is bounded, never revokes a poster that is on screen,
   const body = app.slice(app.indexOf("const thumbKeyIndex = new Map()"), app.indexOf("async function cachedThumbUrls")).replace("const thumbKeyIndex = new Map(); // item key -> cache key currently held", "");
   assert.doesNotMatch(body.slice(body.indexOf("function rememberThumbUrl")), /for \(const \[[^\]]*\] of thumbUrlCache\)/, "no scan over the whole cache per insert");
   const revoked = [], cache = new Map(), index = new Map();
-  const onScreen = new Set(["blob:0", "blob:1"]), document = { images: [...onScreen].map(src => ({ src })) };
-  const { remember, trim } = new Function("thumbUrlCache", "thumbKeyIndex", "staleThumbGenerations", "URL", "document", "prefs", `${body.slice(0, body.indexOf("window.addEventListener"))}; return { remember: rememberThumbUrl, trim: trimThumbCache };`)(cache, index, new Set(), { revokeObjectURL: url => revoked.push(url) }, document, { libraryMemory: "auto" });
+  const onScreen = new Set(["blob:0", "blob:1"]), document = { images: [...onScreen].map(src => ({ src, dataset: {} })) };
+  const { remember, trim } = new Function("thumbUrlCache", "thumbKeyIndex", "staleThumbGenerations", "URL", "document", "prefs", "window", `${body.slice(0, body.indexOf("window.addEventListener"))}; return { remember: rememberThumbUrl, trim: trimThumbCache };`)(cache, index, new Set(), { revokeObjectURL: url => revoked.push(url) }, document, { libraryMemory: "auto" }, { addEventListener() {} });
   // thousands of posters: the cache stays bounded and posters that are on screen are never released
   for (let i = 0; i < 5000; i++) remember(`${i}:p`, "sig", `blob:${i}`);
   assert.ok(cache.size <= 900, `cache bounded (${cache.size})`);
@@ -152,7 +152,7 @@ test("large collections are windowed: the page draws a placeholder grid and only
   assert.match(profile, /VIRTUAL_MIN = 80/);
   assert.match(profile, /data-virtual-grid="\$\{id\}" data-virtual-total=/);
   assert.doesNotMatch(profile, /filtered\.slice\(0, visibleCount\)/, "the whole filtered list is windowed, not truncated");
-  assert.match(profile, /const more = ""/);
+  assert.doesNotMatch(profile, /data-collection-more/, "the windowed grid has no load-more button");
   for (const piece of ["function mountVirtualGrids", "function updateVirtualGrid", "gridAutoRows", "paddingTop", "paddingBottom", "window.addEventListener(\"scroll\", scheduleVirtualUpdate", "mountVirtualGrids(content)"]) assert.ok(app.includes(piece), piece);
 });
 

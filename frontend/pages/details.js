@@ -397,6 +397,7 @@
       const takeSlotPeek = pattern => indexedSections.some(({ section, index }) => !taken.has(index) && pattern.test(section.title || ""));
       const castSection = section => section.kind === "people" || /^(cast|characters|staff|guest cast|guest crew)(?:\b|\s)/i.test(section.title || "");
       if (context.detailCastOnline === false) indexedSections.filter(({ section }) => castSection(section)).forEach(({ index }) => taken.add(index));
+      const castOffline = context.detailCastOnline === false && Boolean(item.metadataSource && item.providerId);
       const castLazy = context.detailCastOnline !== false && !!(item.metadataSource && item.providerId) && !takeSlotPeek(/^(cast|characters|staff)/i);
       const slots = { media: takeSlot(/^(trailers|images|screenshots|posters)/i), cast: context.detailCastOnline === false ? [] : takeSlot(/^(cast|characters|staff)/i), ratings: indexedSections.filter(({ section, index }) => !taken.has(index) && section.kind === "ratings" && taken.add(index)), episodes: indexedSections.filter(({ section, index }) => !taken.has(index) && section.kind === "episodes" && taken.add(index)), related: takeSlot(/^(related|you might also like|same series)/i) };
       slots.other = indexedSections.filter(({ index }) => !taken.has(index));
@@ -416,11 +417,10 @@
       const movieHasMedia = item.category === "movie" && Boolean(slots.media.length || loaded.trailer?.url || detailPlaceholders.media);
       const hasTabs = item.category === "movie" || item.category === "series" || slots.episodes.length > 0 || slots.ratings.length > 0;
       const availableTabs = item.category === "movie"
-        ? new Set(["overview", "details", ...(movieHasMedia ? ["media"] : []), ...(hasRatingTab ? ["ratings"] : []), ...(slots.cast.length || castLazy ? ["cast"] : [])])
-        : new Set(["overview", ...(item.category === "series" && hasEpisodeGuide ? ["episodes"] : []), ...(hasRatingTab ? ["ratings"] : []), ...(slots.cast.length || castLazy ? ["cast"] : [])]);
+        ? new Set(["overview", "details", ...(movieHasMedia ? ["media"] : []), ...(hasRatingTab ? ["ratings"] : []), ...(slots.cast.length || castLazy || castOffline ? ["cast"] : [])])
+        : new Set(["overview", ...(item.category === "series" && hasEpisodeGuide ? ["episodes"] : []), ...(hasRatingTab ? ["ratings"] : []), ...(slots.cast.length || castLazy || castOffline ? ["cast"] : [])]);
       const activeTab = availableTabs.has(context.detailTab) ? context.detailTab : canProgress && item.category === "series" && hasEpisodeGuide ? "episodes" : "overview";
       const needsOverview = !hasTabs || activeTab === "overview";
-      const needsDetails = !hasTabs || activeTab === "details" || (item.category === "series" && activeTab === "overview");
       const needsMedia = !hasTabs || activeTab === "media" || (item.category === "series" && activeTab === "overview");
       const needsEpisodes = !hasTabs || activeTab === "episodes";
       const needsRatings = !hasTabs || activeTab === "ratings";
@@ -490,27 +490,29 @@
         }).join("");
         return `<section class="continue-tracking"><h2>Continue tracking</h2><div class="tracking-episode-rail" data-tracking-episode-rail aria-label="Episodes">${cards}</div></section>`;
       })() : part.legacyProgress;
-      const castPlaceholder = context.detailCastError
+      const castPlaceholder = castOffline
+        ? `<section class="detail-section demo-list-section demo-cast-section" data-cast-lazy><h3>Cast &amp; crew</h3><p class="app-info">Needs an internet connection. Cast and crew details are not saved for offline use.</p><button type="button" class="button" data-cast-load>Try again</button></section>`
+        : context.detailCastError
         ? `<section class="detail-section demo-list-section demo-cast-section" data-cast-lazy><h3>Cast &amp; crew</h3><p class="app-info">${esc(context.detailCastError)}</p><button type="button" class="button" data-cast-load>Try again</button></section>`
         : `<section class="detail-section demo-list-section demo-cast-section" data-cast-lazy aria-busy="${context.detailCastLoading ? "true" : "false"}"><h3>Cast &amp; crew</h3><div class="detail-carousel ref-skeleton-cast">${Array.from({ length: 4 }, () => `<div class="ref-skeleton-cast-row"><span class="ref-skeleton-avatar detail-skeleton-block"></span><span><span class="detail-skeleton-block" style="display:block;height:10px;width:70%;margin:6px 0"></span><span class="detail-skeleton-block" style="display:block;height:8px;width:45%"></span></span></div>`).join("")}</div><p class="app-info sr-only" role="status">Loading cast &amp; crew…</p></section>`;
       let detailBody;
       if (item.category === "movie") {
-        const tabs = [["overview", "Overview"], ["details", "Details"], movieHasMedia && ["media", "Media"], hasRatingTab && ["ratings", "Ratings"], (slots.cast.length || castLazy) && ["cast", "Cast & Crew"]].filter(Boolean);
+        const tabs = [["overview", "Overview"], ["details", "Details"], movieHasMedia && ["media", "Media"], hasRatingTab && ["ratings", "Ratings"], (slots.cast.length || castLazy || castOffline) && ["cast", "Cast & Crew"]].filter(Boolean);
         const panel = (key, html) => `<div class="detail-tab-panel" data-detail-panel="${key}"${activeTab === key ? "" : " hidden"}>${activeTab === key ? html : ""}</div>`;
         detailBody = `<div class="detail-tabs movie-detail-tabs" role="tablist">${tabs.map(([key, label]) => `<button type="button" role="tab" class="${activeTab === key ? "active" : ""}" aria-selected="${activeTab === key}" data-detail-tab="${key}">${label}</button>`).join("")}</div>`
           + panel("overview", [part.overview, part.tracking, part.related].join(""))
           + panel("details", [part.facts, part.tags, part.stores, part.requirements, part.languages, part.other, part.links].join(""))
           + (movieHasMedia ? panel("media", [part.trailer, part.media].join("")) : "")
           + (hasRatingTab ? panel("ratings", [part.ratings, part.communityRating, part.breakdown].join("")) : "")
-          + ((slots.cast.length || castLazy) ? panel("cast", slots.cast.length ? part.cast : castPlaceholder) : "");
+          + ((slots.cast.length || castLazy || castOffline) ? panel("cast", slots.cast.length ? part.cast : castPlaceholder) : "");
       } else if (hasTabs) {
-        const tabs = [["overview", "Overview"], hasEpisodeGuide && ["episodes", "Episodes"], hasRatingTab && ["ratings", "Ratings"], (slots.cast.length || castLazy) && ["cast", "Cast & Crew"]].filter(Boolean);
+        const tabs = [["overview", "Overview"], hasEpisodeGuide && ["episodes", "Episodes"], hasRatingTab && ["ratings", "Ratings"], (slots.cast.length || castLazy || castOffline) && ["cast", "Cast & Crew"]].filter(Boolean);
         const panel = (key, html) => `<div class="detail-tab-panel" data-detail-panel="${key}"${activeTab === key ? "" : " hidden"}>${activeTab === key ? html : ""}</div>`;
         detailBody = `<div class="detail-tabs" role="tablist">${tabs.map(([key, label]) => `<button type="button" role="tab" class="${activeTab === key ? "active" : ""}" aria-selected="${activeTab === key}" data-detail-tab="${key}">${label}</button>`).join("")}</div>`
           + panel("overview", [part.overview, part.trailer, part.tracking, part.facts, item.category === "series" ? "" : part.tags, part.media, part.stores, part.requirements, part.languages, part.other, part.related, part.links].join(""))
           + (hasEpisodeGuide ? panel("episodes", part.episodes) : "")
           + (hasRatingTab ? panel("ratings", [part.ratings, part.communityRating, part.breakdown].join("")) : "")
-          + ((slots.cast.length || castLazy) ? panel("cast", slots.cast.length ? part.cast : castPlaceholder) : "");
+          + ((slots.cast.length || castLazy || castOffline) ? panel("cast", slots.cast.length ? part.cast : castPlaceholder) : "");
       } else {
         detailBody = [part.overview, part.tracking, part.facts, part.media, part.trailer, part.ratings, part.episodes, part.stores, item.category === "series" ? "" : part.tags, part.breakdown, part.requirements, part.cast, part.languages, part.related, part.other, part.links].join("");
       }

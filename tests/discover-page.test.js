@@ -11,12 +11,20 @@ const indexHtml = fs.readFileSync(path.join(__dirname, "../frontend/index.html")
 const appSource = fs.readFileSync(path.join(__dirname, "../frontend/app.js"), "utf8");
 const discoverCss = fs.readFileSync(path.join(__dirname, "../frontend/styles/demo-pages.css"), "utf8");
 
-test("Discover suggestions persist for the current day and are scoped by source and category", () => {
+test("Discover suggestions persist per source and category in IndexedDB with a stale offline fallback", () => {
   assert.match(appSource, /discoverSuggestionsStorageKey = `\$\{config\.key\}_discover_suggestions_v1`/);
-  assert.match(appSource, /cached\?\.key === key && cached\.day === new Date\(\)\.toDateString\(\)/);
-  assert.match(appSource, /\$\{sourceKey\}\|\$\{category\}\|\$\{new Date\(\)\.toDateString\(\)\}\|\$\{keyState\}/);
+  assert.match(appSource, /getMetaValue\?\.\(storageKey\)/);
+  assert.match(appSource, /typeof window\.SplitAppIDB\?\.setMetaValue === "function"/);
+  assert.match(appSource, /const legacyFetchedAt = Date\.parse\(String\(legacy\?\.day \|\| ""\)\)/);
+  assert.match(appSource, /version: 1, fetchedAt: legacyFetchedAt, sections: legacy\.sections/);
+  assert.match(appSource, /const record = \{ version: 1, fetchedAt: Date\.now\(\), sections \}/);
+  assert.match(appSource, /await window\.SplitAppIDB\.setMetaValue\(storageKey, migrated\)/);
+  assert.match(appSource, /function cachedDiscoverSections\(record, \{ forceRefresh = false, offline = false, now = Date\.now\(\) \} = \{\}\)/);
+  assert.match(appSource, /Math\.max\(0, now - fetchedAt\) < 24 \* 60 \* 60 \* 1000/);
+  assert.match(appSource, /return !forceRefresh && \(fresh \|\| offline\) \? record\.sections : null/);
+  assert.match(appSource, /Showing saved suggestions from/);
   assert.match(appSource, /else \{ suggestionsCache = null; await loadDiscoverSuggestions\(true\); \}/);
-  assert.match(appSource, /localStorage\.setItem\(discoverSuggestionsStorageKey, JSON\.stringify\(\{ key: cacheKey, day: new Date\(\)\.toDateString\(\), sections \}\)\)/);
+  assert.match(appSource, /setMetaValue\?\.\(`discover-shelf-v1:\$\{cacheKey\}`, record\)/);
 });
 
 test("returning from Discover details preserves the query and cached result list", () => {

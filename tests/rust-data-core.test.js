@@ -128,6 +128,8 @@ test("automatic Android Rust single-title reads and writes use the binary route 
   const details = { title: "Binary path", sections: [{ name: "episodes" }] };
   assert.equal(await cache.putDetails(item, details), true);
   assert.deepEqual(JSON.parse(JSON.stringify(await cache.getDetails(item))), details);
+  assert.equal(cache.getDiagnostics().lastRead, "direct");
+  assert.equal(cache.getDiagnostics().directReads, 1);
 });
 
 test("synchronous Android single operations use a trusted-origin token and retain binary fallback for larger reads", async () => {
@@ -335,7 +337,7 @@ test("restore patches are planned in Rust batches and retain the bounded JavaScr
 test("detail screens skip cold native misses and read warm native cache before IndexedDB", () => {
   const app = fs.readFileSync("frontend/app.js", "utf8");
   const warmRead = app.slice(app.indexOf("async function getWarmRustDetails"), app.indexOf("async function cacheRustDetails"));
-  assert.match(warmRead, /!rustDetailWarmIds\.has\(id\)\) return null/);
+  assert.match(warmRead, /if \(!rustDetailWarmIds\.has\(id\)\) \{ recordDetailBypass\("not-warm"\); return null; \}/);
   assert.ok(warmRead.indexOf("rustDetailWarmIds.has(id)") < warmRead.indexOf("SplitAppRustDataCore?.getDetails"));
   const hydrate = app.slice(app.indexOf("async function hydrateDetails"), app.indexOf("function releaseHydratedDetails"));
   assert.ok(hydrate.indexOf("getWarmRustDetails(item)") < hydrate.indexOf("window.SplitAppIDB.getDetails"));

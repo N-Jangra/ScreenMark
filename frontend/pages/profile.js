@@ -335,8 +335,6 @@
       facetCache.set(facetKey, facets);
     }
     const sortItems = rows => [...rows].sort(profileCollectionSort === "alpha" ? (a, b) => titleCollator.compare(a.title || "", b.title || "") : profileCollectionSort === "watched" ? (a, b) => (Number(b.progress) || 0) - (Number(a.progress) || 0) : profileCollectionSort === "rating" ? (a, b) => (Number(b.facts?.rating) || 0) - (Number(a.facts?.rating) || 0) : (a, b) => stampOf(b) - stampOf(a));
-    const yearOf = item => fieldsOf(item).year;
-    const sourceOf = item => fieldsOf(item).source;
     const { genres, years } = facets;
     const availableSources = facets.sources;
     const sortKey = `${kind}|${favorites}|${pickMode}|${profileCollectionSort}`;
@@ -367,8 +365,6 @@
       virtualSources.set(id, { count: rows.length, key: index => String(rows[index]?.id || index), tile: index => tileFor(rows[index]) });
       return `<div class="profile-collection-grid is-virtual${pickMode ? " is-picking" : ""}" data-virtual-grid="${id}" data-virtual-total="${rows.length}" aria-label="${rows.length} titles"></div>`;
     };
-    const favoriteCandidateRows = [];
-    const favoriteCandidates = favoriteCandidateRows.slice(0, visibleCount).map(item => `<article class="favorite-picker-row"><button type="button" class="favorite-picker-open" data-open-details data-id="${esc(item.id)}" aria-label="Open ${esc(item.title)}">${coverMarkup(item, esc)}<span><strong>${esc(item.title)}</strong>${item.year ? `<small>${esc(String(item.year).slice(0, 4))}</small>` : ""}</span></button><button type="button" class="favorite-picker-add" data-action="toggle-favorite" data-id="${esc(item.id)}" aria-label="Add ${esc(item.title)} to favorites" title="Add to favorites"><i data-lucide="heart" aria-hidden="true"></i></button></article>`).join("");
     const searchControl = `<label class="profile-collection-search"><i data-lucide="search" aria-hidden="true"></i><input type="search" data-collection-search="${esc(searchKey)}" value="${esc(searchText)}" placeholder="Search ${favorites ? `${category === "series" ? "show" : "movie"} favorites` : category === "series" ? "shows" : "movies"}" aria-label="Search ${favorites ? `${category === "series" ? "show" : "movie"} favorites` : category === "series" ? "shows" : "movies"}"></label>`;
     let content;
     if (profileStatusGroups && selectedStatus === "all") {
@@ -384,14 +380,12 @@
     if (!filtered.length) content = context.libraryLoading && !items.length
       ? `<div class="profile-collection-grid profile-collection-skeleton" role="status" aria-label="Loading library">${Array.from({ length: 12 }, () => `<span class="profile-collection-skeleton-card" aria-hidden="true"></span>`).join("")}</div>`
       : favorites && !categoryItems.length
-        ? `<section class="favorite-picker"><div class="favorite-picker-intro"><i data-lucide="heart" aria-hidden="true"></i><div><strong>Add ${category === "series" ? "a show" : "a movie"} to favorites</strong><span>Choose from titles already in your library.</span></div></div>${favoriteCandidates || `<div class="favorite-picker-none"><span>${favoriteCandidateRows.length || normalizedSearch ? "No titles match your search." : `No ${category === "series" ? "shows" : "movies"} in your library yet.`}</span>${favoriteCandidateRows.length || normalizedSearch ? "" : `<button type="button" data-go="discover">Discover ${category === "series" ? "shows" : "movies"}</button>`}</div>`}</section>`
+        ? `<section class="favorite-picker"><div class="favorite-picker-intro"><i data-lucide="heart" aria-hidden="true"></i><div><strong>Add ${category === "series" ? "a show" : "a movie"} to favorites</strong><span>Choose from titles already in your library.</span></div></div><div class="favorite-picker-none"><span>${normalizedSearch ? "No titles match your search." : `No ${category === "series" ? "shows" : "movies"} in your library yet.`}</span>${normalizedSearch ? "" : `<button type="button" data-go="discover">Discover ${category === "series" ? "shows" : "movies"}</button>`}</div></section>`
         : `<div class="profile-empty profile-list-empty"><i data-lucide="library" aria-hidden="true"></i><strong>${normalizedSearch ? "No titles match your search" : categoryItems.length ? "No titles match this filter" : `No ${title.toLowerCase()} yet`}</strong><span>${normalizedSearch ? "Try a different title." : categoryItems.length ? "Choose another status or clear the filter." : "Titles you add to your library will appear here."}</span></div>`;
     const filterControl = filtersApplied
       ? `<footer class="profile-filter-bar"><button type="button" class="profile-filter-icon" data-open-profile-filters aria-label="Open filters"><i data-lucide="sliders-horizontal" aria-hidden="true"></i></button><button type="button" class="profile-sort-pill" data-open-profile-filters aria-label="Sort by ${esc(selectedSortLabel)}">${esc(selectedSortLabel)} <i data-lucide="chevron-down" aria-hidden="true"></i></button></footer>`
       : `<button type="button" class="profile-filter-pill" data-open-profile-filters><i data-lucide="sliders-horizontal" aria-hidden="true"></i><span>Filters</span></button>`;
-    const moreTotal = filtered.length;
-    const more = ""; // nothing to "load": the grid draws more rows as you scroll
-    return `<section class="profile-page profile-list-page"><header class="profile-list-header"><button type="button" data-go="profile" aria-label="Back to profile"><i data-lucide="chevron-left" aria-hidden="true"></i></button><h2>${title}</h2><div class="profile-list-header-actions">${favorites ? `<button class="profile-visibility-toggle${pickMode ? " is-active" : ""}" type="button" data-favorite-picker-toggle="${page}" aria-label="${pickMode ? "Done choosing favorites" : "Choose more favorites"}" title="${pickMode ? "Done choosing favorites" : "Choose more favorites"}"><i data-lucide="${pickMode ? "check" : "heart-plus"}" aria-hidden="true"></i></button>` : ""}<button class="profile-visibility-toggle${profileStatusGroups ? " is-active" : ""}" type="button" data-profile-groups aria-label="${profileStatusGroups ? "Show all titles in one grid" : "Group titles by status"}" aria-pressed="${profileStatusGroups}"><i data-lucide="eye" aria-hidden="true"></i></button></div></header>${searchControl}${content}${more}${filterControl}${filterDialog}</section>`;
+    return `<section class="profile-page profile-list-page"><header class="profile-list-header"><button type="button" data-go="profile" aria-label="Back to profile"><i data-lucide="chevron-left" aria-hidden="true"></i></button><h2>${title}</h2><div class="profile-list-header-actions">${favorites ? `<button class="profile-visibility-toggle${pickMode ? " is-active" : ""}" type="button" data-favorite-picker-toggle="${page}" aria-label="${pickMode ? "Done choosing favorites" : "Choose more favorites"}" title="${pickMode ? "Done choosing favorites" : "Choose more favorites"}"><i data-lucide="${pickMode ? "check" : "heart-plus"}" aria-hidden="true"></i></button>` : ""}<button class="profile-visibility-toggle${profileStatusGroups ? " is-active" : ""}" type="button" data-profile-groups aria-label="${profileStatusGroups ? "Show all titles in one grid" : "Group titles by status"}" aria-pressed="${profileStatusGroups}"><i data-lucide="eye" aria-hidden="true"></i></button></div></header>${searchControl}${content}${filterControl}${filterDialog}</section>`;
   }
 
   const watchlistStatus = (item, roles) => item.status === roles.queued || ["watchlist", "backlog", "queued", "to watch", "to play"].includes(String(item.status || "").toLowerCase());
@@ -572,7 +566,6 @@
   }
 
   window.SplitAppPages.watchlistCard = watchlistCard;
-  window.SplitAppPages.loadMoreCollection = key => { const query = String(key || collectionQueryKey); collectionVisible.set(query, (collectionVisible.get(query) || COLLECTION_BATCH) + COLLECTION_BATCH); return true; };
   window.SplitAppPages.setCollectionSearch = (key, value) => { setBounded(collectionSearchValues, String(key), String(value || ""), 24); return true; };
   window.SplitAppPages.loadMoreWatchlist = key => { const id = String(key); setBounded(watchlistVisible, id, (watchlistVisible.get(id) || WATCHLIST_BATCH) + WATCHLIST_BATCH, 24); return true; };
 

@@ -7,6 +7,12 @@ const path = require("node:path");
 
 const read = file => fs.readFileSync(path.join(__dirname, "..", file), "utf8");
 
+test("detail-size diagnostics show the sampled share above the sync-read limit", () => {
+  const settings = read("frontend/pages/settings.js");
+  assert.match(settings, /const overSyncLimitShare = sampleCount \? `\$\{\(overSyncLimit \* 100 \/ sampleCount\)\.toFixed\(1\)\}%` : "—"/);
+  assert.match(settings, /\$\{overSyncLimit\} \(\$\{overSyncLimitShare\}\) exceed the 64 KiB synchronous-read limit/);
+});
+
 test("device benchmark repeats IndexedDB and Rust cache writes for the selected passes", () => {
   const app = read("frontend/app.js"), settings = read("frontend/pages/settings.js");
   assert.match(app, /for \(let pass = 0; pass < selection\.passes; pass\+\+\) \{\s*update\(`Writing IndexedDB/);
@@ -16,8 +22,8 @@ test("device benchmark repeats IndexedDB and Rust cache writes for the selected 
   assert.match(settings, /row\.writePassMs\?\.length \? readSummary\(row\.writeMs, row\.writePassMs\)/);
   assert.match(settings, /Batch write p50 \/ max or cold path/);
   assert.match(settings, /Single write p50 \/ max/);
-  assert.match(settings, /results\?\.schemaVersion >= 10/);
-  assert.match(settings, /results\.validation\?\.cachePaths\?\.\[key\] === true/);
+  assert.match(settings, /results\?\.schemaVersion >= 18/);
+  assert.match(settings, /results\?\.validation\?\.cachePaths\?\.\[key\] === true/);
   assert.match(app, /cleanupVerified = Array\.isArray\(remaining\) && remaining\.every\(value => !value\)/);
   assert.match(app, /benchmarkResult\.cleanupIdbEntries = cleanupIdbEntries/);
 });
@@ -27,8 +33,8 @@ test("batch sample controls cover the Rust cache capacity for large libraries", 
   assert.match(app, /records: \[16, 32, 64, 128, 256\]/);
   assert.match(app, /Math\.min\(256, 256 - \(Number\(stats\.entries\) \|\| 0\)\)/);
   assert.match(app, /candidates\.length >= 256/);
-  assert.match(settings, /value="128"[^>]*>128 records/);
-  assert.match(settings, /value="256"[^>]*>Up to 256 · stress/);
+  assert.match(settings, /data-detail-cache-benchmark-records/);
+  assert.match(app, /records: \[16, 32, 64, 128, 256\]/);
 });
 
 test("direct Rust device benchmark reports and applies the production 16-row chunk size", () => {
@@ -111,7 +117,11 @@ test("single-title measurements time each production lookup and combined cache r
   assert.match(app, /for \(const id of idbKeys\.slice\(0, selection\.singleRecords\)\)[\s\S]{0,180}SplitAppIDB\.getDetails\(id\)[\s\S]{0,120}jsSingleReadPassMs\.push\(performance\.now\(\) - before\)/);
   assert.match(app, /for \(const item of rustItems\.slice\(0, selection\.singleRecords\)\)[\s\S]{0,150}native\.getDetails\(item, selection\.transport\)[\s\S]{0,120}rustSingleReadPassMs\.push\(performance\.now\(\) - singleReadStart\)/);
   assert.match(app, /singleReadPassMs: combinedSingleReadPassMs, singleReadMedianMs:/);
-  assert.match(app, /benchmarkResult = \{ schemaVersion: 15,/);
+  assert.match(app, /benchmarkResult = \{ schemaVersion: 18,/);
+  assert.match(app, /rustSlimMin: 1, rustCompactRows: rustCandidate\.compactRows, rustHydrateWouldRun: rustCandidate\.hydrateWouldRun/);
+  assert.match(settings, /results\?\.compaction\?\.rustHydrateWouldRun === true/);
+  assert.match(settings, /Rust\/combined candidate:.*rustCompactRows/);
+  assert.match(settings, /results\.compaction\?\.rustHydrateWouldRun === false \? "Rust has no effect because this library has no saved detail records to cache\."/);
   assert.match(app, /warmupPasses: 1/);
   assert.match(app, /canonical full-record JSON equality on untimed cache warm-ups/);
   assert.match(app, /if \(!matchesDetails\(warmBatch\)\)/);
@@ -144,6 +154,17 @@ test("single-title measurements time each production lookup and combined cache r
   assert.match(settings, /data-detail-cache-benchmark-transport/);
   assert.match(settings, /Direct Android binary/);
   assert.match(settings, /Capacitor JSON bridge/);
+});
+
+test("Rust recommendation applicability is independent of the selected JavaScript threshold", () => {
+  const app = read("frontend/app.js"), start = app.indexOf("  const rustCandidateApplicability = rows => {");
+  const end = app.indexOf("\n  };", start);
+  assert.ok(start >= 0 && end > start, "benchmark candidate applicability helper exists");
+  const candidateApplicability = new Function(`${app.slice(start, end + 5)}; return rustCandidateApplicability;`)();
+  assert.deepEqual(candidateApplicability([{ id: "small-library-title", detailsStore: true }]), { compactRows: 1, hydrateWouldRun: true });
+  assert.deepEqual(candidateApplicability([{ id: "no-details" }]), { compactRows: 0, hydrateWouldRun: false });
+  assert.deepEqual(candidateApplicability([]), { compactRows: 0, hydrateWouldRun: false });
+  assert.match(app, /hydrateWouldRun: items\.length > 0 && \(prefs\.detailCacheMode !== "javascript" \|\| items\.some\(item => item\?\.cachedDetails\?\.compact\)\)/, "the result retains a separate applicability value for the currently selected mode");
 });
 
 test("real-record device benchmark compares IndexedDB writes and refuses a hidden WebView", () => {

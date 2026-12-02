@@ -12,7 +12,6 @@
 - `pages/profile.js` — profile, favorites collections and show/movie watchlists.
 - The Profile header's **Add manually** button opens the shared Add page; there is no app-wide floating Add control.
 - `pages/details.js` — source-backed Details markup.
-- `pages/timeline.js` — activity Timeline markup.
 - `pages/statistics.js` — Statistics markup.
 - `pages/sync.js` — metadata refresh status and retry markup.
 - `pages/settings.js` — Settings controls and sections.

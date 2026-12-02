@@ -29,7 +29,6 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(ShareIntentPlugin.class);
         registerPlugin(ProviderSessionPlugin.class);
         registerPlugin(ScrollbarControlPlugin.class);
-        registerPlugin(WidgetPlugin.class);
         registerPlugin(LaunchStatePlugin.class);
         registerPlugin(RustDataCorePlugin.class);
         super.onCreate(savedInstanceState);

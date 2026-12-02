@@ -1256,5 +1256,5 @@
     });
     return changed ? { ...loaded, sections: loaded.sections.map(section => section === guide ? guide : section) } : loaded;
   };
-  window.SplitAppDetailController = Object.freeze({ appKey, load, loadRef });
+  window.SplitAppDetailController = Object.freeze({ load, loadRef });
 })();

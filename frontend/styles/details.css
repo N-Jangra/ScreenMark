@@ -72,15 +72,6 @@
 .detail-rewatch-row { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-top:12px; color:var(--muted); font-size:.82rem; }
 .detail-progress-card small { display: block; margin-top: 7px; }
 
-
-
-
-
-
-
-
-
-
 .detail-section h3 { margin: 0 0 10px; color: var(--muted); font: 700 .72rem var(--font-heading); letter-spacing: .09em; text-transform: uppercase; }
 .detail-section .detail-description { color: var(--legacy-secondary); font-size: .91rem; line-height: 1.65; }
 .detail-facts { gap: 0; }
@@ -115,8 +106,6 @@
 .detail-source-item small { display: block; margin-top: 4px; color: var(--muted); font-size: .72rem; }
 .detail-source-item p { margin: 6px 0 0; color: var(--legacy-secondary); font-size: .78rem; line-height: 1.5; }
 
-
-
 .episode-toggle { margin-top: 8px; padding: 6px 9px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); color: var(--accent-text,var(--accent)); font-size: .72rem; font-weight: 650; cursor: pointer; }
 .episode-toggle.is-watched { border-color: color-mix(in srgb, #22c55e 45%, var(--line)); background: color-mix(in srgb, #22c55e 14%, var(--surface)); color: #4ade80; }
 .detail-gallery { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
@@ -128,12 +117,6 @@
 .detail-entry-link { display:inline-block; margin-top:7px; color:var(--accent-text,var(--accent)); font-size:.72rem; text-decoration:none; }
 .detail-tracking-section { display:grid; gap:12px; }
 .detail-tracking-section h3 { margin-bottom:0; }
-
-
-
-
-
-
 
 .detail-image-modal { position:fixed; inset:0; width:100vw; height:100dvh; max-width:100vw; max-height:100dvh; margin:auto; padding:60px 50px; border:0; background:#05070bf5; color:#fff; overflow:hidden; }
 .detail-image-modal::backdrop { background:#03050bee; }
@@ -183,15 +166,12 @@ body[data-theme="light"] .episode-toggle.is-watched { color: #15803d; }
   .detail-cover-trigger { width:82px; height:116px; }
   .detail-hero-copy h2 { font-size: 1.16rem; }
 
-
-
   .detail-image-modal { padding:58px 42px; }
 }
 
 .detail-select-wrap { position:relative; display:block; min-width:0; }
 .detail-select-wrap select { width:100%; padding-right:38px !important; appearance:none; -webkit-appearance:none; }
 .detail-select-wrap>svg,.detail-select-wrap>i { position:absolute; top:50%; right:11px; width:17px; height:17px; color:var(--muted); pointer-events:none; transform:translateY(-50%); }
-
 
 .detail-edit-form label .detail-select-wrap { width:100%; }
 .detail-delete-dialog form { display:grid; gap:12px; padding:20px; }
@@ -203,15 +183,6 @@ body[data-theme="light"] .episode-toggle.is-watched { color: #15803d; }
 .season-block { border: 1px solid var(--line); border-radius: 16px; background: var(--surface-2); overflow: hidden; }
 .season-block > summary { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto auto; gap: 12px; align-items: center; padding: 10px 12px; cursor: pointer; list-style: none; }
 .season-block > summary::-webkit-details-marker { display: none; }
-
-
-
-
-
-
-
-
-
 
 .episode-list { list-style: none; margin: 0; padding: 0 8px 8px; display: grid; gap: 6px; }
 .episode-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; }
@@ -287,36 +258,22 @@ button.detail-carousel-card { all: unset; box-sizing: border-box; display: grid;
 .detail-tab-panel { display: grid; gap: 14px; }
 .detail-tab-panel[hidden] { display: none; }
 
-
 .detail-quick-adjust { display: flex; align-items: center; justify-content: space-between; padding-top: 10px; border-top: 1px solid var(--line); }
 .detail-quick-adjust > span { color: var(--muted); font-size: .68rem; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; }
 .season-pills { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding-bottom: 4px; }
 .season-pills::-webkit-scrollbar { display: none; }
 
-
-.season-pill.complete:not(.active) { color: #16a34a; }
 .season-panel[hidden] { display: none; }
-
-
-
 
 .season-panel .episode-list { padding: 0; }
 .episode-load-more { display: block; margin: 8px auto 0; }
-.detail-heading-title { flex: 1; min-width: 0; margin: 0 10px; font-size: .8rem; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ep-watch-button { padding: 7px 12px; border: 1px solid var(--line); border-radius: 99px; background: var(--surface); color: var(--accent-text,var(--accent)); font-size: .74rem; font-weight: 750; cursor: pointer; }
-.ep-watch-button.is-watched { border-color: transparent; background: #16a34a; color: #fff; }
+
 .ep-nav-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 0 16px 14px; }
 .ep-nav-row .button { border-radius: 14px; }
-
-
-
 
 /* Heading bar: always as wide as the page below it (a grid item with negative margins otherwise sits off to one side) */
 .detail-page > .detail-page-heading { width: calc(100% + var(--gutter) * 2); max-width: none; }
 @media (min-width: 768px) { .detail-page > .detail-page-heading { width: 100%; max-width: 100%; } }
-.detail-page-heading .detail-heading-title { position: static; left: auto; transform: none; flex: 1 1 auto; min-width: 0; margin: 0 12px; text-align: center; }
-.ep-watch-button { color: var(--muted); }
-.ep-watch-button.is-watched { color: #fff; }
 
 /* Episode page (CueMark mockup) */
 .ep-hero { display: grid; gap: 12px; padding: 14px; border: 1px solid var(--ios-card-border); border-radius: 26px; background: var(--surface); }
@@ -338,10 +295,6 @@ body[data-theme=dark] .ep-pills span.is-rating { background: #422006; color: #fc
 .ep-nav-button:disabled { opacity: .4; cursor: default; }
 .ep-center-check { background: var(--accent); color: #fff; }
 .ep-center-check.is-watched { background: #16a34a; }
-
-
-
-
 
 .detail-trailer-search { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; align-items: center; padding: 14px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface-2); color: inherit; text-decoration: none; }
 .detail-trailer-search > span:first-child { grid-row: span 2; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: #ef4444; color: #fff; }

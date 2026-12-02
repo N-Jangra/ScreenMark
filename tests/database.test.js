@@ -10,6 +10,12 @@ const { IDBFactory, IDBKeyRange, IDBObjectStore } = require("fake-indexeddb");
 const idbSource = fs.readFileSync(path.join(__dirname, "../frontend/backend/idb-store.js"), "utf8");
 const workerSource = fs.readFileSync(path.join(__dirname, "../frontend/backend/data-worker.js"), "utf8");
 
+test("relaxed durability is used only for rebuildable artwork cache transactions", () => {
+  assert.match(idbSource, /const writeCacheTransaction[\s\S]*?durability: "relaxed"/);
+  assert.match(idbSource, /const writeLibraryTransaction = db => db\.transaction\(\["items", "meta", "images", "details", "detail-art"\], "readwrite"\)/);
+  assert.doesNotMatch(idbSource, /writeLibraryTransaction[\s\S]{0,80}durability: "relaxed"/);
+});
+
 const plain = value => JSON.parse(JSON.stringify(value));
 
 function makeCore() {
@@ -58,12 +64,23 @@ test("creates current stores, migrates old indexes and removes the retired share
   old.close();
   await core.open();
   const db = await core.open();
-  assert.equal(db.version, 10);
-  assert.deepEqual(Array.from(db.objectStoreNames).sort(), ["detail-art", "details", "images", "items", "meta", "thumbs"]);
+  assert.equal(db.version, 11);
+  assert.deepEqual(Array.from(db.objectStoreNames).sort(), ["detail-art", "details", "discover-art", "images", "items", "meta", "thumbs"]);
   const items = db.transaction("items").objectStore("items");
   assert.deepEqual(Array.from(items.indexNames), ["sourceCategoryProvider"]);
   assert.deepEqual(Array.from(db.transaction("thumbs").objectStore("thumbs").indexNames), ["at", "sig"]);
+  assert.deepEqual(Array.from(db.transaction("discover-art").objectStore("discover-art").indexNames), ["at"]);
   db.close();
+});
+
+test("Discover artwork uses an isolated byte-bounded pool and validates URL signatures", async () => {
+  const { core } = makeCore();
+  await core.putDiscoverArt([["discover:a", "https://img/a.jpg", new Blob(["first"], { type: "image/jpeg" })], ["discover:b", "https://img/b.jpg", new Blob(["second"], { type: "image/jpeg" })]]);
+  const rows = await core.getDiscoverArt([["discover:a", "https://img/a.jpg"], ["discover:b", "wrong signature"]]);
+  assert.deepEqual(rows.map(row => row[0]), ["discover:a"]);
+  await core.trimDiscoverArt(1, 1024);
+  const remaining = await core.getDiscoverArt([["discover:a", "https://img/a.jpg"], ["discover:b", "https://img/b.jpg"]]);
+  assert.equal(remaining.length, 1);
 });
 
 test("page batch detail reads use asynchronous IndexedDB directly without cloning a full batch from the worker", async () => {
@@ -88,8 +105,26 @@ test("detail artwork is linked by source signature and remains outside the bound
   assert.equal(saved[0][1].size, blob.size);
   await core.deleteThumbs(["old-positional-key"]);
   assert.equal((await core.getDetailArtwork([["stable-item-url-key", url]]))[0][1].size, blob.size);
-  assert.equal(await core.trimDetailArtwork(0, 0), 1);
+  await core.putDetailArtwork([["stable-item-url-key", url, new Blob(["updated-bytes"], { type: "image/webp" }), "item-1", { persisted: true }]]);
+  await core.putDetailArtwork([["stable-item-url-key", url, blob, "item-1"]]);
+  assert.equal(await core.trimDetailArtwork(0, 0), 0, "replacement bytes are non-persisted until the pack is updated");
+  await core.putDetailArtwork([["stable-item-url-key", url, blob, "item-1", { persisted: true, folderId: "folder-a" }]]);
+  assert.equal(await core.trimDetailArtwork(0, 0), 0, "without an active folder artwork remains non-evictable");
+  assert.equal(await core.trimDetailArtwork(0, 0, "folder-b"), 0, "a different selected folder cannot authorize eviction");
+  assert.equal(await core.trimDetailArtwork(0, 0, "folder-a"), 1, "only artwork present in the active folder pack can be evicted");
   assert.deepEqual(plain(await core.getDetailArtwork([["stable-item-url-key", url]])), []);
+});
+
+test("detail-art eviction is scoped to the folder whose pack was verified", () => {
+  const backend = fs.readFileSync(path.join(__dirname, "../frontend/backend/app.js"), "utf8");
+  assert.match(backend, /const artworkFolderId = uri => uri \? String\(uri\) : ""/);
+  assert.match(backend, /persisted: true, folderId: artworkFolderId\(uri\)/);
+  assert.match(backend, /if \(!uri \|\| uri !== activeFolderUri\) return 0/);
+  assert.match(backend, /hasPersistedFolder\?\.\(\{ uri \}\)[\s\S]*if \(!grant\?\.valid\)/);
+  assert.match(backend, /trimPersistedArtworkForFolder\(uri\)/);
+  assert.match(backend, /activeFolderUri = "";\s*if \(!prompt\) throw new Error\("The previously selected storage folder is unavailable/);
+  assert.match(idbSource, /row\.persisted && row\.folderId === String\(folderId\)/);
+  assert.match(idbSource, /trimDetailArtwork: \(maxEntries, maxBytes, folderId\) => call\("trimDetailArtwork", maxEntries, maxBytes, folderId\)/);
 });
 
 test("deleting a library item also deletes its separately cached detail artwork", async () => {
@@ -226,6 +261,7 @@ test("compact episode indexes keep next and upcoming rows without loading full g
   const loaded = await core.loadAll({ slim: true, slimMin: 1 });
   const section = loaded.items[0].cachedDetails.sections[0];
   assert.equal(section.episodeCount, 60);
+  assert.deepEqual(plain(section.seasons), [{ season: 1, total: 60, ids: episodes.map(row => row.id) }]);
   assert.ok(section.items.length <= 4, "the list projection retains only progress and schedule candidates");
   assert.ok(section.items.some(row => row.id === "e10"), "the next unwatched episode remains available");
   assert.ok(section.items.some(row => row.id === "e40" && row.compactUpcoming), "the nearest future episode remains available");
@@ -234,6 +270,26 @@ test("compact episode indexes keep next and upcoming rows without loading full g
   const full = await core.getDetails("indexed");
   assert.equal(full.sections[0].items.length, 60);
   assert.equal(full.sections[0].items[0].summary, "long episode synopsis");
+});
+
+test("compact season summaries match full achievement grouping and survive repeated compaction", () => {
+  const { core } = makeCore();
+  const item = { category: "series", watchedEpisodeIds: ["a", "b", "null"], goal: 3 };
+  const details = { sections: [{ kind: "episodes", items: [
+    { id: "a", season: 1, number: 1 },
+    { id: "b", season: "1", number: 2 },
+    { id: "ignored", season: 2, number: 0 },
+    { id: null, season: 3, number: 1 }
+  ] }] };
+  const compact = plain(core.compactDetails(details, item));
+  const firstSummary = compact.sections[0].seasons;
+  assert.deepEqual(firstSummary, [
+    { season: 1, total: 1, ids: ["a"] },
+    { season: "1", total: 1, ids: ["b"] },
+    { season: 3, total: 1, ids: ["null"] }
+  ]);
+  const compactAgain = plain(core.compactDetails(compact, item));
+  assert.deepEqual(compactAgain.sections[0].seasons, firstSummary, "recompacting selected episode rows retains the full saved season summary");
 });
 
 test("single-pass compact episode projection preserves legacy selections for long guides", () => {
@@ -383,10 +439,10 @@ test("data worker sends progressive thumbnail object URLs and byte sizes without
   ]);
 });
 
-test("thumbnail cache reads stay read-only and cache limit evicts oldest rows", async () => {
+test("thumbnail count caps are ignored so browser artwork remains available offline", async () => {
   const { core } = makeCore();
   const blob = new Blob(["thumb"]);
-  await core.putThumbs([["old", "1", blob], ["middle", "1", blob], ["new", "1", blob]]);
+  await core.putThumbs([["old", "1", blob, { persisted: true }], ["middle", "1", blob, { persisted: true }], ["new", "1", blob, { persisted: true }]]);
   const db = await core.open();
   const tx = db.transaction("thumbs", "readwrite"), store = tx.objectStore("thumbs");
   for (const [key, at] of [["old", 1], ["middle", 2], ["new", 3]]) {
@@ -396,16 +452,23 @@ test("thumbnail cache reads stay read-only and cache limit evicts oldest rows", 
   }
   await new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); });
 
-  assert.equal((await core.getThumbs([["old", "1"]])).length, 1);
-  assert.equal(await core.trimThumbs(2), 1);
-  assert.deepEqual(plain((await core.listThumbKeys()).map(([key]) => key).sort()), ["middle", "new"]);
+  await core.putThumbs([["only-copy", "1", blob]]);
+  const copyTx = db.transaction("thumbs", "readwrite"), copyStore = copyTx.objectStore("thumbs");
+  for (const [key, at] of [["only-copy", 0]]) {
+    const row = await new Promise(resolve => { const request = copyStore.get(key); request.onsuccess = () => resolve(request.result); });
+    row.at = at;
+    copyStore.put(row);
+  }
+  await new Promise((resolve, reject) => { copyTx.oncomplete = resolve; copyTx.onerror = () => reject(copyTx.error); });
 
-  assert.equal(await core.setThumbLimit(1), 1);
-  assert.equal((await core.listThumbKeys()).length, 1);
-  assert.equal(await core.setThumbLimit(0), 0);
+  assert.deepEqual(plain((await core.listThumbKeys()).map(([key]) => key).sort()), ["middle", "new", "old", "only-copy"]);
+
+  assert.equal((await core.listThumbKeys()).length, 4);
   await core.putThumbs([["extra", "1", blob]]);
-  assert.equal((await core.listThumbKeys()).length, 2, "unlimited mode retains new thumbnails without trimming");
-  assert.equal(await core.trimThumbs(0), 0, "zero explicitly means unlimited");
+  assert.equal((await core.listThumbKeys()).length, 5, "new thumbnails remain cached without trimming");
+  assert.equal(typeof core.trimThumbs, "undefined", "there is no thumbnail trimming");
+  assert.equal(typeof core.setThumbLimit, "undefined", "there is no thumbnail limit");
+  assert.equal((await core.listThumbKeys()).length, 5);
 });
 
 test("data worker dispatches every database operation and rejects unknown operations", async () => {
@@ -424,8 +487,6 @@ test("data worker dispatches every database operation and rejects unknown operat
   assert.equal((await call(5, "putThumbs", [[["w", "sig", blob]]])).ok, true);
   assert.equal((await call(6, "getThumbs", [[["w", "sig"]]])).result.length, 1);
   assert.equal((await call(7, "listThumbKeys")).result.length, 1);
-  assert.equal((await call(8, "setThumbLimit", [1])).ok, true);
-  assert.equal((await call(9, "trimThumbs", [1])).ok, true);
   assert.equal((await call(10, "deleteThumbs", [["w"]])).ok, true);
   assert.deepEqual(plain((await call(11, "listThumbKeys")).result), []);
   assert.equal((await call(12, "clearThumbs")).ok, true);
