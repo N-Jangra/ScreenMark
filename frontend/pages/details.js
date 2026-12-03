@@ -491,9 +491,9 @@
         return `<section class="continue-tracking"><h2>Continue tracking</h2><div class="tracking-episode-rail" data-tracking-episode-rail aria-label="Episodes">${cards}</div></section>`;
       })() : part.legacyProgress;
       const castPlaceholder = castOffline
-        ? `<section class="detail-section demo-list-section demo-cast-section" data-cast-lazy><h3>Cast &amp; crew</h3><p class="app-info">Needs an internet connection. Cast and crew details are not saved for offline use.</p><button type="button" class="button" data-cast-load>Try again</button></section>`
+        ? `<section class="detail-section demo-list-section demo-cast-section cast-unavailable" data-cast-lazy><h3>Cast &amp; crew</h3><p class="app-info">Needs an internet connection. Cast and crew details are not saved for offline use.</p><button type="button" class="button secondary" data-cast-load>Try again</button></section>`
         : context.detailCastError
-        ? `<section class="detail-section demo-list-section demo-cast-section" data-cast-lazy><h3>Cast &amp; crew</h3><p class="app-info">${esc(context.detailCastError)}</p><button type="button" class="button" data-cast-load>Try again</button></section>`
+        ? `<section class="detail-section demo-list-section demo-cast-section cast-unavailable" data-cast-lazy><h3>Cast &amp; crew</h3><p class="app-info">${esc(context.detailCastError)}</p><button type="button" class="button secondary" data-cast-load>Try again</button></section>`
         : `<section class="detail-section demo-list-section demo-cast-section" data-cast-lazy aria-busy="${context.detailCastLoading ? "true" : "false"}"><h3>Cast &amp; crew</h3><div class="detail-carousel ref-skeleton-cast">${Array.from({ length: 4 }, () => `<div class="ref-skeleton-cast-row"><span class="ref-skeleton-avatar detail-skeleton-block"></span><span><span class="detail-skeleton-block" style="display:block;height:10px;width:70%;margin:6px 0"></span><span class="detail-skeleton-block" style="display:block;height:8px;width:45%"></span></span></div>`).join("")}</div><p class="app-info sr-only" role="status">Loading cast &amp; crew…</p></section>`;
       let detailBody;
       if (item.category === "movie") {

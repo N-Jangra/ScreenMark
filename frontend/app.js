@@ -1362,7 +1362,7 @@
     const parentForRef = detailRef?.type === "episode" ? itemById(String(detailItemId)) : null;
     const refItem = parentForRef?.category === "series" && (parentForRef.cachedDetails?.sections || []).some(section => section.kind === "episodes" && (section.items || []).some(row => String(row.id) === String(detailRef.id) || String(row.ref?.id) === String(detailRef.id))) ? parentForRef : null;
     const downloadRows = page === "sync" ? [...setupDownloads.values()] : [];
-    return { artScan: artScanView(), setup: setupState, packBackfill: packBackfillView(), statsSubpage, statsCategory, statsActivityDate, statsRange, profileCollectionSort, profileStatusFilter, profileGenreFilter, profileYearFilter, profileSourceFilter, profileStatusGroups, favoritePickerRoute, achievementId, statusName, libraryLoading: !libraryRestoreComplete, watchlistTab, watchlistView: currentWatchlistView(), setupDownloads: downloadRows, setupDownloadsPaused, setupDownloadProgress: setupDownloadProgress(downloadRows), metadataSyncState, metadataSyncCounts: page === "sync" ? syncCounts() : null, detailCacheBenchmark, detailCacheBenchmarkSelection, syncCategory, changeLog, history, trashRows: page === "settings" && settingsGroup === "trash" ? readTrash() : [], logQuery, logFrom, logTo, historyQuery, historyFrom, historyTo, dataRevision: localMutationRevision, itemById, storagePersistence, libraryBytes: page === "settings" ? estimateLibraryBytes() : 0, config, prefs, items, logEntries, roles, trackedStatuses, statusIcon, discoverCategory: currentDiscoverCategory(), discoverQuery, addMetadataQuery, settingsGroup, settingsParam, settingsFrom, discoverSource, detailItemId, detailPreview, detailEditMode, editingItem: itemById(String(entryDraftId)) || null, addReturnPage, navItems, metadataSourceFilter, titleIdentity,
+    return { nativeAndroid, artScan: artScanView(), setup: setupState, packBackfill: packBackfillView(), statsSubpage, statsCategory, statsActivityDate, statsRange, profileCollectionSort, profileStatusFilter, profileGenreFilter, profileYearFilter, profileSourceFilter, profileStatusGroups, favoritePickerRoute, achievementId, statusName, libraryLoading: !libraryRestoreComplete, watchlistTab, watchlistView: currentWatchlistView(), setupDownloads: downloadRows, setupDownloadsPaused, setupDownloadProgress: setupDownloadProgress(downloadRows), metadataSyncState, metadataSyncCounts: page === "sync" ? syncCounts() : null, detailCacheBenchmark, detailCacheBenchmarkSelection, syncCategory, changeLog, history, trashRows: page === "settings" && settingsGroup === "trash" ? readTrash() : [], logQuery, logFrom, logTo, historyQuery, historyFrom, historyTo, dataRevision: localMutationRevision, itemById, storagePersistence, libraryBytes: page === "settings" ? estimateLibraryBytes() : 0, config, prefs, items, logEntries, roles, trackedStatuses, statusIcon, discoverCategory: currentDiscoverCategory(), discoverQuery, addMetadataQuery, settingsGroup, settingsParam, settingsFrom, discoverSource, detailItemId, detailPreview, detailEditMode, editingItem: itemById(String(entryDraftId)) || null, addReturnPage, navItems, metadataSourceFilter, titleIdentity,
       detailData, detailError, detailLoading, detailReturnPage, detailRef, detailRefOffset, refData, refLoading, refError, detailStackSize: detailStack.length, detailTab, detailSeason, detailEpisodeLimit: detailEpisodeChunkSize, detailCastOnline, detailCastSections: castCache.get(castKeyNow()) || [], detailCastLoading: castState.loading && castState.key === castKeyNow(), detailCastError: castState.key === castKeyNow() ? castState.error : "", refItem, statusOptions, protectedStatuses: PROTECTED_STATUSES, category, labelCategory, defaultStatus, esc, imageMarkup,
       isLocalImageUrlAvailable: localImageUrlAvailable, safeLucideName };
   }
@@ -3207,7 +3207,33 @@
     const limitSetupResults = rows => (rows || []).slice(0, 60);
     // Opening Quick Setup must not silently refresh a remote trending catalogue.
     // Catalog searches stay behind the user's explicit query; the library itself remains local.
-    if (!query) { setupState.rows = []; setupState.loading = false; setGrid(); return; }
+    setupState.offline = prefs.metadataMode === "offline" || !navigator.onLine;
+    if (!query) {
+      // No query: show the Discover shelves already saved on this device (works offline too); never fetches.
+      const keyState = Object.keys(prefs.apiKeys || {}).filter(key => String(prefs.apiKeys[key] || "").trim()).sort().join(",");
+      const enabledState = (window.SplitAppSources?.available?.(step.category, prefs) || []).map(source => source.key).sort().join(",");
+      const shelfKey = `|${step.category}|${keyState}|${enabledState}`;
+      let record = null; try { record = await readDiscoverSuggestions(shelfKey, "", step.category); } catch (_) {}
+      if (request !== setupRequest) return;
+      if (!record?.sections?.length && !setupState.offline) {
+        // Nothing saved for this category yet: load the Discover shelves once and keep them for next time (and offline).
+        setupState.loading = true; setGrid();
+        try {
+          const sections = await window.SplitAppDiscovery.trending(step.category, detailSettings(), "");
+          if (sections?.length) {
+            record = { version: 1, fetchedAt: Date.now(), sections };
+            try { await window.SplitAppIDB?.setMetaValue?.(`discover-shelf-v1:${shelfKey}`, record); } catch (_) {}
+          }
+        } catch (_) {}
+        if (request !== setupRequest) return;
+      }
+      const seen = new Set();
+      setupState.rows = limitSetupResults((record?.sections || []).flatMap(section => section.items || []).filter(row => {
+        const id = `${row.source}:${row.providerId || row.title}`;
+        return row?.title && row.image && !seen.has(id) && seen.add(id);
+      }));
+      setupState.loading = false; setGrid(); return;
+    }
     if (prefs.metadataMode === "offline") { setupState.rows = []; setupState.loading = false; setupState.error = "Quick setup needs an internet connection."; setGrid(); return; }
     if (query) setupState.rows = [];
     setupState.loading = true; setGrid();
@@ -3233,7 +3259,7 @@
       setupState.rows = limitSetupResults((rows || []).filter(row => row.image));
     } catch (error) {
       if (request !== setupRequest) return;
-      setupState.rows = []; setupState.error = "Could not load titles. Check your connection and try again.";
+      setupState.rows = []; setupState.error = navigator.onLine ? "Could not load titles. Check your connection and try again." : "You are offline right now. Reconnect to search for titles.";
     }
     setupState.loading = false; setGrid();
   }
@@ -5941,8 +5967,12 @@
       syncRequestDelay: { 0: "zap", 250: "timer", 1000: "clock-3", 2000: "hourglass" },
       libraryMemory: { auto: "sparkles", low: "gauge", minimum: "memory-stick", off: "database" },
       detailCacheMode: { javascript: "braces", rust: "cpu", combined: "layers-2" },
+      artworkFormat: { both: "layers-2", images: "images", packs: "package" },
+      artworkMaxEdge: { 500: "image", 800: "scaling", 1000: "maximize", 1280: "expand" },
     };
     const settingPreviewDescriptions = {
+      artworkFormat: { both: "Save single image files and per-title packs. Works with older app versions.", images: "Save one file per picture only. Readable by older app versions.", packs: "Save one pack file per title. Fewer files and faster opens; the poster thumbnail stays a file." },
+      artworkMaxEdge: { 500: "Standard size. Smallest storage use.", 800: "A bit sharper full-screen offline.", 1000: "Sharp full-screen pictures; uses more storage.", 1280: "Sharpest option; uses the most storage." },
       bottomBarStyle: { "icon-color": "Tint the selected icon with a soft accent tile.", underline: "Mark the selected destination with an accent line.", pill: "Fill the selected destination with the accent color.", minimal: "Use the accent color without an icon tile." },
       bottomBarLabels: { "icons-labels": "Show the icon and destination name.", "icons-only": "Show destination icons without names.", "labels-only": "Show destination names without icons." },
       animationSpeed: { off: "Disable app motion.", fast: "Use short transitions.", normal: "Use the standard transition timing.", slow: "Use longer, more relaxed transitions." },
@@ -6638,10 +6668,16 @@
     if (coverTitle) {
       const kind = coverTitle.dataset.coverTitle, id = String(coverTitle.dataset.id), title = itemById(id);
       window.SplitAppPages.setCoverBrowseLoading?.(kind, id); window.SplitAppPages.browseCover(kind, id); render(); scrollPageTop();
-      Promise.resolve(window.SplitAppBackend?.loadItemImages?.(title, { skipEpisodeStills: true })).then(local => {
-        if (!title || !local || !Object.keys(local).length) return;
-        title.localImageData = { ...(title.localImageData || {}), ...local };
-      }).catch(() => {}).finally(() => {
+      (async () => {
+        if (!title) return;
+        const merge = local => { if (local && Object.keys(local).length) title.localImageData = { ...(title.localImageData || {}), ...local }; };
+        // Same order as the title cover picker: saved details, then the on-device image store, then the storage folder (packs included).
+        if (title.cachedDetails?.compact) { try { await hydrateDetails(title); } catch (_) {} }
+        try { merge(await window.SplitAppBackend?.loadItemImages?.(title, { skipEpisodeStills: true, cacheOnly: true })); } catch (_) {}
+        window.SplitAppPages.resetCoverCandidates?.(title);
+        try { merge(await window.SplitAppBackend?.loadItemImages?.(title, { skipEpisodeStills: true })); } catch (_) {}
+        window.SplitAppPages.resetCoverCandidates?.(title);
+      })().catch(() => {}).finally(() => {
         const activeRequest = window.SplitAppPages.setCoverBrowseLoading?.(kind, "", id);
         if (activeRequest && page === "profile-cover") render();
       });
@@ -6886,7 +6922,7 @@
   };
   $("#page-content").addEventListener("touchstart", event => {
     const target = event.target, touch = event.touches[0];
-    if (event.touches.length !== 1 || !target?.closest?.(".detail-page") || watchlistSwipeIgnoredTarget(target)) { detailPageTouchSwipe = null; return; }
+    if (event.touches.length !== 1 || !target?.closest?.(".detail-tabs, .detail-tab-panel") || watchlistSwipeIgnoredTarget(target)) { detailPageTouchSwipe = null; return; }
     const row = inHorizontalScroller(target);
     detailPageTouchSwipe = { id: touch.identifier, x: touch.clientX, y: touch.clientY, xEnd: touch.clientX, yEnd: touch.clientY, row, rowLeft: row?.scrollLeft || 0 };
   }, { capture: true, passive: true });
@@ -7410,6 +7446,7 @@
   window.Capacitor?.Plugins?.App?.addListener?.("backButton", () => {
     const openDialog = document.querySelector("dialog[open]");
     if (openDialog) { closePopup(openDialog); return; }
+    if (window.SplitAppSelectMode?.exitIfActive()) return;
     if (page !== "series-watchlist" || settingsGroup) { if (window.history.length > 1) window.history.back(); else goto("series-watchlist"); return; }
     window.Capacitor.Plugins.App.exitApp?.();
   });
@@ -7734,9 +7771,12 @@
       }
       const count = bar.querySelector("[data-select-count]"); count.textContent = `${selected.size} ✓`;
       bar.querySelectorAll('[data-select-act="status"],[data-select-act="favorite"],[data-select-act="delete"]').forEach(button => { button.disabled = selected.size === 0; });
+      { const favButton = bar.querySelector('[data-select-act="favorite"]'); if (favButton) { const chosen = items.filter(item => selected.has(String(item.id))); const allFavorite = chosen.length > 0 && chosen.every(item => item.favorite); favButton.classList.toggle("is-all-favorite", allFavorite); favButton.setAttribute("aria-pressed", String(allFavorite)); const label = allFavorite ? "Remove from favorites" : "Add to favorites"; favButton.setAttribute("aria-label", label); favButton.title = label; } }
     }
     function enter(id) { active = true; selected.clear(); if (id != null) selected.add(String(id)); navigator.vibrate?.(15); paint(); }
     function exit() { active = false; selected.clear(); paint(); }
+    // Hardware/gesture Back turns multi-select off first instead of leaving the page.
+    window.SplitAppSelectMode = { exitIfActive: () => { if (!active) return false; exit(); return true; } };
     async function onBar(event) {
       const act = event.target.closest("[data-select-act]")?.dataset.selectAct; if (!act) return;
       const rows = selectedRows();
@@ -7763,8 +7803,8 @@
       const names = cats.length === 1 ? (category(cats[0])?.statuses || []) : (category(cats[0])?.statuses || []).filter(name => cats.every(key => (category(key)?.statuses || []).includes(name)));
       let dialog = document.getElementById("select-status-dialog"); dialog?.remove();
       dialog = document.createElement("dialog"); dialog.id = "select-status-dialog"; dialog.className = "choice-dialog select-status-dialog";
-      dialog.innerHTML = `<div class="choice-dialog-header"><h2>Set status for ${rows.length}</h2></div><div class="select-status-list">${names.map(name => `<button type="button" data-status-pick="${esc(name)}">${esc(name)}</button>`).join("") || "<p>No shared statuses.</p>"}</div><div class="choice-dialog-actions"><button type="button" class="button secondary" data-status-cancel>Cancel</button></div>`;
-      document.body.appendChild(dialog);
+      dialog.innerHTML = `<div class="choice-dialog-header"><h2>Set status for ${rows.length}</h2></div><div class="select-status-list">${names.map(name => `<button type="button" data-status-pick="${esc(name)}"><i data-lucide="${statusIcon(name)}" aria-hidden="true"></i><span>${esc(name)}</span></button>`).join("") || "<p>No shared statuses.</p>"}</div><div class="choice-dialog-actions"><button type="button" class="button secondary" data-status-cancel><i data-lucide="x" aria-hidden="true"></i><span>Cancel</span></button></div>`;
+      document.body.appendChild(dialog); window.lucide?.createIcons?.({ root: dialog, attrs: { "aria-hidden": "true" } });
       dialog.addEventListener("click", event => {
         if (event.target === dialog || event.target.closest("[data-status-cancel]")) { dialog.close(); dialog.remove(); return; }
         const pick = event.target.closest("[data-status-pick]"); if (!pick) return;

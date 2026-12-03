@@ -2,6 +2,29 @@
 
 All notable changes are recorded here. The project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [0.2.4] — 2026-12-03
+
+### Added
+
+- Quick setup shows saved titles on every step: with an empty search box each step lists the Discover shelves already saved on the device. When nothing is saved for a category and the device is online it loads the trending shelves once and keeps them for offline use. Offline, a note explains that only saved titles are shown and that search needs a connection.
+- Multi-select on Shows and Movies: the status sheet shows an icon for every status, with centred rows and labels. The heart in the bottom bar is filled when every selected title is a favorite and an outline when any is not, and tapping it adds or removes all of them accordingly.
+- The device Back button and Back gesture now switch multi-select off first instead of leaving the page.
+- Settings → Storage: the Image cache text now says what is actually kept. A selected folder holds a verified copy, so cleanup may free the cached copy; without a folder the cache is the only offline copy and "Clear image cache" removes it.
+- Artwork storage options ("Artwork files", "Stored image size") have their own icon and a short description for every choice in the picker.
+
+### Changed
+
+- Swipe-to-change-tab on a detail page now only starts from the Overview / Episodes / Cast & Crew bar or the content below it, so scrolling the Continue tracking rail or touching the banner no longer switches tabs.
+- Settings → Storage lists Storage health directly after Storage breakdown.
+- Cast & Crew offline and error states show the message and the retry button together in one card.
+- Backups: "Repair saved images" spans the full width of the folder card.
+- Device benchmark: "Direct Android binary" is available on Android (the page was not told it was running on Android), and the transport select has a calmer focus ring and more space below it.
+
+### Fixed
+
+- Choosing a title in the profile cover / profile photo picker no longer says "No saved image copy" when the title has saved artwork or packs: the picker re-reads the title's artwork after it has loaded instead of remembering an empty answer.
+- Statistics: removed the explanatory line under the Series time and Movie time cards.
+
 ## [0.2.3] — 2026-12-02
 
 ### Added

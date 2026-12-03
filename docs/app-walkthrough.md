@@ -103,3 +103,11 @@ Discover keeps each provider's result separate. A saved title is identified by c
 
 - **Device benchmark (`#settings/device-benchmark`):** Configure, Results and Cache mode tabs. Pick operation groups, pages and cache paths, run them on the device, and compare JavaScript + IndexedDB, Rust cache and Rust + JavaScript timings. The Results tab suggests a mode when all three paths ran with at least three passes. Settings → Device also holds the Detail cache mode picker.
 - **Series and Movies multi-select:** hold a poster on `#series`, `#movies` or the favorites lists to start selecting, tap posters to add or remove them, then use the bottom bar to change status, toggle favorite, delete (to Recently deleted) or finish. Selected posters are blurred with a centred tick.
+
+## Quick setup, storage and multi-select updates (0.2.4)
+
+- **Quick setup (`#setup`):** every step lists the Discover shelves saved on the device when the search box is empty. If nothing is saved for a category and the device is online, the trending shelves are loaded once and stored. Offline, a note says only saved titles are shown.
+- **Multi-select:** the status sheet shows an icon per status. The bottom-bar heart is filled only when every selected title is a favorite. Back (hardware or gesture) turns selection off before leaving the page.
+- **Detail pages:** swiping to change tab only works from the tab bar or the content below it.
+- **Storage (`#settings/storage`):** Storage health follows Storage breakdown; the Image cache note describes folder and no-folder behaviour; Artwork storage options have icons in their picker.
+- **Profile cover and photo picker:** picking a title re-reads its saved artwork (IndexedDB, then the storage folder and its packs) before listing pictures.

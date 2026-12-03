@@ -85,3 +85,7 @@ Settings → Storage → Artwork storage controls how artwork is kept in the sel
 ## Artwork folder check
 
 Settings → Storage → Artwork folder → "Check artwork folder" lists the title folders and reports how many titles have a pack, picture files only, only a poster thumbnail or nothing, how much space each kind uses, a per-category breakdown and the five largest titles. It only lists folders and file sizes; it never writes or deletes.
+
+## Storage page wording (0.2.4)
+
+Settings → Storage lists Storage health after Storage breakdown. The Image cache note states the real behaviour: with a storage folder selected a verified copy is also saved there, so automatic cleanup may free the cached copy and reload it from the folder; without a folder the cache is the only offline copy, kept by automatic cleanup but removed by "Clear image cache".
