@@ -116,7 +116,7 @@
   // A pinned profile image is one specific picture of one title (poster, thumbnail, background or screenshot).
   function candidatesOf(item, kind) {
     const cached = candidateCache.get(item);
-    if (cached?.[kind]) return cached[kind];
+    if (cached?.[kind]?.length) return cached[kind];
     const landscape = KINDS[kind].landscape, local = item.localImageData || {}, details = item.cachedDetails || {}, groups = [], seen = new Set();
     const group = title => { const row = { title, images: [] }; groups.push(row); return row; };
     const add = (row, label, remote, localSrc) => {
@@ -135,7 +135,7 @@
     });
     const order = landscape ? [backgrounds, ...groups.filter(row => row !== backgrounds && row !== posters), posters] : [posters, ...groups.filter(row => row !== backgrounds && row !== posters), backgrounds];
     const result = [...new Set(order)].filter(row => row.images.length);
-    candidateCache.set(item, { ...(cached || {}), [kind]: result });
+    if (result.length) candidateCache.set(item, { ...(cached || {}), [kind]: result });
     return result;
   }
   const flatCandidates = (item, kind) => candidatesOf(item, kind).flatMap(row => row.images);
@@ -589,6 +589,8 @@
   };
   window.SplitAppPages.coverCandidates = (item, kind) => flatCandidates(item, kind);
   window.SplitAppPages.browseCover = (kind, id) => { browse[kind] = id || ""; };
+  // Artwork finishes loading after the picker opens; forget any earlier (empty) answer for that title.
+  window.SplitAppPages.resetCoverCandidates = item => { if (item) candidateCache.delete(item); };
   window.SplitAppPages.setCoverBrowseLoading = (kind, id, expected = "") => {
     if (!id && expected && browseLoading[kind] !== String(expected)) return false;
     browseLoading[kind] = id ? String(id) : "";

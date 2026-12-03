@@ -36,7 +36,7 @@
       const watched = item.status === roles.done ? totalMinutes : Math.min(Math.max(0, Number(item.progress) || 0), totalMinutes || Infinity);
       return sum + watched;
     }, 0);
-    const timeCard = (label, minutes, note) => `<article class="stats-reference-card stats-reference-number"><h2>${label}</h2><div class="profile-time-values">${durationMarkup(minutes)}</div><p>${note}</p></article>`;
+    const timeCard = (label, minutes, note) => `<article class="stats-reference-card stats-reference-number"><h2>${label}</h2><div class="profile-time-values">${durationMarkup(minutes)}</div></article>`;
     const mediaCategory = statsCategory === "movie" ? "movie" : "series";
     const isShowStats = mediaCategory === "series";
     const mediaTabs = `<nav class="stats-media-tabs" role="tablist" aria-label="Statistics category"><button type="button" role="tab" aria-selected="${isShowStats}" class="${isShowStats ? "active" : ""}" data-stats-category="series">Shows</button><button type="button" role="tab" aria-selected="${!isShowStats}" class="${!isShowStats ? "active" : ""}" data-stats-category="movie">Movies</button></nav>`;
