@@ -1211,3 +1211,42 @@ body.select-mode .profile-list-page{padding-bottom:96px}
 .ptr .ptr-text{display:none!important}
 .ptr .ptr-bubble{width:42px;height:42px;border:1px solid var(--line);box-shadow:0 6px 18px rgba(0,0,0,.35)}
 .ptr[data-state=ready] .ptr-bubble{box-shadow:0 6px 20px color-mix(in srgb,var(--accent) 45%,transparent)}
+
+/* Cast & crew offline / error state: message and retry button sit together in one card */
+.demo-cast-section.cast-unavailable{display:flex;flex-direction:column;align-items:stretch;gap:12px;padding:16px;border-radius:18px;background:var(--surface)}
+.demo-cast-section.cast-unavailable>h3{margin:0}
+.demo-cast-section.cast-unavailable>.app-info{margin:0;padding:0;background:none;font-size:.95rem;line-height:1.5;opacity:.8}
+.demo-cast-section.cast-unavailable>[data-cast-load]{align-self:stretch;width:100%;min-height:44px;margin:0;border-radius:14px;font-weight:700}
+.setup-message.setup-offline{margin:12px 16px 4px;font-size:.88rem}
+
+/* Artwork storage rows: long help text gets the full width, the current value sits on its own line below */
+.settings-detail-page .setting-row.setting-row-stacked{grid-template-columns:40px minmax(0,1fr);align-items:start;row-gap:8px}
+.settings-detail-page .setting-row.setting-row-stacked .setting-icon{align-self:start}
+.settings-detail-page .setting-row.setting-row-stacked .setting-row-control{grid-column:2;justify-content:flex-start}
+.settings-detail-page .setting-row.setting-row-stacked .setting-row-control>*{max-width:100%}
+
+/* Repair saved images: full-width third button so the icon and label fit inside it */
+.backup-folder-actions .backup-folder-repair{grid-column:1 / -1;border:1px solid var(--line);background:var(--surface-2);color:var(--legacy-text,#f8fafc)}
+
+/* Device benchmark selects: calm accent focus ring instead of the heavy white browser outline; long labels never overflow */
+.pb-select select{min-width:0;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
+.pb-select select:focus{outline:none}
+.pb-select select:focus-visible{outline:2px solid color-mix(in srgb,var(--accent) 70%,transparent);outline-offset:2px;border-color:var(--accent)}
+
+/* Last benchmark select no longer looks fused to the card edge: more breathing room, and a focus ring that stays inside the clipped card */
+.pb-inset-row{padding:13px 15px}
+.pb-inset-row:last-child{padding-bottom:17px}
+.pb-select select:focus-visible{outline-offset:-2px}
+.pb-inset>.pb-inset-row:last-child{padding-bottom:20px!important}
+.pb-inset>.pb-inset-row:last-child .pb-select{margin-bottom:2px}
+
+/* Multi-select "Set status" sheet: icon + label rows */
+.select-status-list button{display:flex;align-items:center;justify-content:center;gap:12px;text-align:center}
+.select-status-list button svg{flex:none;width:19px;height:19px;color:var(--accent-text,var(--accent))}
+.choice-dialog-actions [data-status-cancel]{display:inline-flex;align-items:center;justify-content:center;gap:8px}
+.choice-dialog-actions [data-status-cancel] svg{width:17px;height:17px}
+
+#select-status-dialog .choice-dialog-header h2,.select-status-list+.choice-dialog-actions{text-align:center}
+
+/* Multi-select heart: filled when every selected title is a favorite, outline when any is not */
+.select-bar [data-select-act="favorite"].is-all-favorite svg{fill:currentColor;color:var(--accent-text,var(--accent))}
