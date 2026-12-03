@@ -1,6 +1,6 @@
 # ScreenMark documentation
 
-These guides describe the current ScreenMark source tree. Current 0.2.3 changes and validation status are in the [changelog](../CHANGELOG.md); remaining device and product gates are tracked in the [pending list](../../pending.md).
+These guides describe the current ScreenMark source tree. Current 0.2.4 changes and validation status are in the [changelog](../CHANGELOG.md); remaining device and product gates are tracked in the [pending list](../../pending.md).
 
 - [App walkthrough](app-walkthrough.md) — current pages, status behavior and main settings.
 - [Metadata sources](metadata.md) — provider coverage, API keys and source behavior.
@@ -13,6 +13,6 @@ These guides describe the current ScreenMark source tree. Current 0.2.3 changes 
 - [File layout](file-schema.md) — this app's source tree.
 - [Requirements](requirements.md) — development and Android build requirements.
 - [Test suite](../tests/README.md) — automated server, metadata-provider, IndexedDB and detail-placeholder renderer coverage (`npm test`).
-- [Changelog](../CHANGELOG.md) — current 0.2.3 release notes and earlier history.
+- [Changelog](../CHANGELOG.md) — current 0.2.4 release notes and earlier history.
 
 Start with the [README](../README.md) for setup and project overview. The README links back to this index and the main user and technical guides.
