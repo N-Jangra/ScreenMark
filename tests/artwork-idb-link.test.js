@@ -159,15 +159,16 @@ test("folder gallery reads add a stable URL alias alongside positional paths", a
   assert.match(source, /result\[`imageUrl:\$\{candidate\.source\}`\] = dataUrl/);
 });
 
+function stemFor(source) { let h = 0x811c9dc5; for (const c of String(source)) { h ^= c.charCodeAt(0); h = Math.imul(h, 0x01000193) >>> 0; } return `.image-${h.toString(16).padStart(8, "0")}`; }
 test("offline folder lookup refreshes non-empty but incomplete root image links from the title index", async () => {
   const sourceUrl = "https://images.example/episode.webp", id = "offline-series", episodeId = "ep-1";
   const details = { sections: [{ kind: "episodes", items: [{ id: episodeId, image: sourceUrl }] }] };
-  const freshRefs = [{ paths: [["cachedDetails", "sections", 0, "items", 0, "image"], ["cachedDetails", "episodesById", episodeId, "image"]], fileName: ".image-0.webp", mimeType: "image/webp" }];
+  const freshRefs = [{ paths: [["cachedDetails", "sections", 0, "items", 0, "image"], ["cachedDetails", "episodesById", episodeId, "image"]], fileName: `${stemFor(sourceUrl)}.webp`, mimeType: "image/webp" }];
   const item = { id, category: "series", metadataSource: "tvmaze", title: "Offline Series", image: "https://images.example/poster.webp", cachedDetails: details, localImageFingerprint: "stale-fingerprint",
     localImageFiles: [{ paths: [["cachedDetails", "episodesById", episodeId, "image"]], fileName: ".image-6.webp", mimeType: "image/webp" }] };
   const index = { id, cachedDetails: details, localImageFiles: freshRefs, thumbnailPath: "", thumbnailMime: "", localImageFingerprint: "new-fingerprint" };
   const reads = [];
-  const files = [{ name: "index.json", uri: "index" }, { name: ".image-0.webp", uri: "fresh-episode" }, { name: ".image-1.webp", uri: "fresh-poster" }];
+  const files = [{ name: "index.json", uri: "index" }, { name: `${stemFor(sourceUrl)}.webp`, uri: "fresh-poster" }];
   const plugin = {
     listFiles: async () => ({ files }),
     readFile: async () => ({ content: JSON.stringify(index) }),
@@ -181,13 +182,13 @@ test("offline folder lookup refreshes non-empty but incomplete root image links 
   const result = await loadItemImages(item);
   assert.equal(result[`imageUrl:${sourceUrl}`], "data:image/webp;base64,AQID", JSON.stringify({ result, reads, refs: item.localImageFiles }));
   assert.deepEqual(reads, ["fresh-poster"]);
-  assert.equal(item.localImageFiles[0].fileName, ".image-0.webp");
+  assert.equal(item.localImageFiles[0].fileName, `${stemFor(sourceUrl)}.webp`);
 });
 
 test("image-only title folders relink cached artwork files and repair index.json without network access", async () => {
   const sourceUrl = "https://images.example/episode.webp";
   const item = { id: "offline-show", category: "series", metadataSource: "tvmaze", title: "Offline Show", image: "https://images.example/poster.webp", cachedDetails: { sections: [{ kind: "episodes", items: [{ id: "ep-1", image: sourceUrl }] }] } };
-  const files = [{ name: ".thumbnail.webp", uri: "poster" }, { name: ".image-1.webp", uri: "episode" }];
+  const files = [{ name: ".thumbnail.webp", uri: "poster" }, { name: `${stemFor(sourceUrl)}.webp`, uri: "episode" }];
   const writes = [], reads = [];
   const plugin = {
     readBinaryFile: async ({ uri }) => { reads.push(uri); return { base64Content: "AQID" }; },

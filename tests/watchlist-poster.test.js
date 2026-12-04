@@ -155,7 +155,7 @@ test("local image misses use bounded reads, chunked cache writes, and per-image 
   assert.match(app, /data-art-mode="\$\{artMode\}"/);
   assert.match(flow, /resolved\.forEach\(\(\{ record, local \}\) => finishDeferredImage\(record\.image, local \|\|/);
   assert.match(flow, /finishDeferredImage\(record\.image, record\.online\);[\s\S]*?localBatchRecords\.push\(record\)/);
-  assert.match(flow, /local \|\| \(navigator\.onLine && record\.image\.dataset\.localOnly !== "true" \? record\.online : ""\)/);
+  assert.match(flow, /local \|\| \(navigator\.onLine && !hasSavedArtwork\(record\.image\.dataset\.localItemId\) && \(record\.image\.dataset\.localOnly !== "true" \|\| listScopes\.includes\(record\.image\.dataset\.localFetchScope\)\)/);
   assert.doesNotMatch(flow, /\brender\s*\(/, "artwork completion must not rebuild the watchlist");
 });
 
@@ -186,6 +186,6 @@ test("profile poster falls back when its cached blob URL has been revoked", () =
 
 test("Android poster cache misses paint online artwork without waiting on saved-folder storage", () => {
   const source = fs.readFileSync(path.join(root, "frontend/app.js"), "utf8");
-  assert.match(source, /else if \(!localOnly && \/\^https\?:\/i\.test\(record\.online\) && navigator\.onLine\) \{\s*finishDeferredImage\(record\.image, record\.online\);/);
+  assert.match(source, /else if \(\(!localOnly \|\| \[[^\]]*\]\.includes\(record\.image\.dataset\.localFetchScope\)\) && !hasSavedArtwork\(record\.image\.dataset\.localItemId\) && \/\^https\?:\/i\.test\(record\.online\) && navigator\.onLine\) \{\s*finishDeferredImage\(record\.image, record\.online\);/);
   assert.match(source, /localEntry\?\.cacheSignature \|\| localEntry\?\.signature/);
 });

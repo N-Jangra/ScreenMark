@@ -89,3 +89,9 @@ Settings → Storage → Artwork folder → "Check artwork folder" lists the tit
 ## Storage page wording (0.2.4)
 
 Settings → Storage lists Storage health after Storage breakdown. The Image cache note states the real behaviour: with a storage folder selected a verified copy is also saved there, so automatic cleanup may free the cached copy and reload it from the folder; without a folder the cache is the only offline copy, kept by automatic cleanup but removed by "Clear image cache".
+
+## Thumbnails refresh and artwork names (0.2.5)
+
+- Profile ⋯ → Refresh thumbnails opens a page that runs four steps: posters, episode stills, folder save and series art packs. It opens idle; Start, Pause, Resume and Stop control it.
+- Picture files are named `.image-<hash of source URL>` so a changed episode list never shifts them. Old `.image-N` files stay and are still read through `index.json`.
+- Art packs are written by one queue, one append or migrate at a time. Only series get a pack; movies keep a `.thumbnail` file.

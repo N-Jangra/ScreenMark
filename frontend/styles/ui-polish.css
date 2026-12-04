@@ -1250,3 +1250,65 @@ body.select-mode .profile-list-page{padding-bottom:96px}
 
 /* Multi-select heart: filled when every selected title is a favorite, outline when any is not */
 .select-bar [data-select-act="favorite"].is-all-favorite svg{fill:currentColor;color:var(--accent-text,var(--accent))}
+/* Artwork settings page: live status blocks */
+.art-status-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin:2px 0 8px}
+.art-status-head strong{font-size:1rem}
+.art-status-head span{font-variant-numeric:tabular-nums;font-weight:700;color:var(--accent,#6355f8)}
+.art-progress{height:10px;border-radius:999px;background:color-mix(in srgb,var(--muted,#888) 22%,transparent);overflow:hidden;margin-bottom:10px}
+.art-progress>span{display:block;height:100%;border-radius:inherit;background:var(--accent,#6355f8);transition:width .35s ease}
+.art-progress.running>span{background-image:linear-gradient(90deg,transparent 0,rgba(255,255,255,.28) 50%,transparent 100%);background-size:60px 100%;background-repeat:no-repeat;animation:art-progress-sheen 1.4s linear infinite}
+@keyframes art-progress-sheen{from{background-position:-60px 0}to{background-position:calc(100% + 60px) 0}}
+.art-status .storage-note{margin:0 0 8px}
+.artwork-page .storage-action[disabled]{opacity:.5;pointer-events:none}
+@media (prefers-reduced-motion:reduce){.art-progress.running>span{animation:none}.art-progress>span{transition:none}}
+/* Sync status: keep every block inside the screen (the action row used to run off the right edge and widen the whole page) */
+.sync-page, .sync-page > * { min-width:0; max-width:100%; }
+.sync-page { overflow-x:clip; }
+.sync-hero > div:not(.sync-pie) { min-width:0; flex:1 1 auto; }
+.sync-hero .sync-hint { overflow-wrap:anywhere; }
+.sync-page .import-preview-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); justify-content:stretch; gap:9px; }
+.sync-page .import-preview-actions .button { min-width:0; width:100%; padding:0 10px; text-align:center; line-height:1.2; }
+.sync-page .import-preview-actions .button.primary:only-of-type { grid-column:1 / -1; }
+.sync-page .import-preview-actions .button.primary { grid-column:1 / -1; }
+.sync-category-tabs { min-width:0; }
+.sync-category-tabs .lens-tab { min-width:0; flex:1 1 0; }
+.sync-page .import-summary-grid article { padding:12px 10px; }
+.sync-page .sync-list { max-width:100%; }
+
+/* Thumbnails page */
+.thumbs-page { gap:14px; color:var(--d-t1); }
+.thumbs-head h2 { margin:0 0 4px; font:800 20px var(--d-font); }
+.thumbs-head p, .thumbs-row small { margin:0; color:var(--d-t2); font-size:13px; }
+.thumbs-head .thumbs-warn { color:var(--d-gold); }
+.thumbs-row { display:grid; gap:6px; padding:14px; border:1px solid var(--d-line2); border-radius:16px; background:var(--d-surface); }
+.thumbs-row-head { display:flex; justify-content:space-between; gap:12px; font-size:14px; }
+.thumbs-bar { height:8px; border-radius:99px; background:var(--d-elev); overflow:hidden; }
+.thumbs-bar span { display:block; height:100%; border-radius:99px; background:var(--d-gold); transition:width .3s ease; }
+.thumbs-actions { display:flex; gap:10px; margin:0 0 14px; }
+.thumbs-action { flex:1; min-height:48px; border:1px solid var(--d-line2); border-radius:14px; background:var(--d-elev); color:var(--d-t1); font:750 14px var(--d-font); }
+.thumbs-action.is-primary { border-color:color-mix(in srgb,var(--d-gold) 45%,var(--d-line2)); background:linear-gradient(135deg,color-mix(in srgb,var(--d-gold) 18%,var(--d-surface)),var(--d-surface)); }
+.thumbs-action:disabled { opacity:.5; }
+.thumbs-page h3 { margin:8px 0 0; font:750 14px var(--d-font); }
+.thumbs-log { margin:0; padding:0; list-style:none; display:grid; gap:4px; font-size:12px; color:var(--d-t2); }
+
+/* Thumbnails + Refresh status top bar: full-bleed sticky bar, the same as Achievements */
+body[data-page="sync"] .sync-page > .analytics-page-heading, body[data-page="thumbnails"] .sync-page > .analytics-page-heading {
+  position: sticky !important; top: 0 !important; z-index: 20 !important;
+  display: flex !important; flex-wrap: nowrap !important; align-items: center !important; justify-content: space-between !important; gap: 10px !important;
+  box-sizing: border-box !important; width: auto !important; max-width: none !important; min-height: 56px !important;
+  margin: 0 calc(var(--gutter, 16px) * -1) 14px !important;
+  padding: calc(8px + env(safe-area-inset-top)) 16px 8px !important;
+  border: 0 !important; border-bottom: 1px solid var(--d-line, var(--line)) !important; border-radius: 0 !important;
+  background: color-mix(in srgb, var(--d-surface, var(--surface)) 94%, transparent) !important;
+  backdrop-filter: blur(18px) !important; -webkit-backdrop-filter: blur(18px) !important; box-shadow: none !important;
+}
+body[data-page="sync"] .sync-page > .analytics-page-heading .detail-back, body[data-page="thumbnails"] .sync-page > .analytics-page-heading .detail-back { flex: none !important; width: auto !important; margin: 0 !important; padding: 6px 8px !important; }
+body[data-page="sync"] .sync-page > .analytics-page-heading > strong, body[data-page="thumbnails"] .sync-page > .analytics-page-heading > strong { display: block !important; flex: 1 1 auto !important; min-width: 0 !important; margin: 0 !important; text-align: center !important; font-size: 1rem !important; font-weight: 600 !important; letter-spacing: -.01em !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body[data-page="sync"] .sync-page > .analytics-page-heading .sync-refresh-action, body[data-page="thumbnails"] .sync-page > .analytics-page-heading .sync-refresh-action { flex: none; margin: 0 4px 0 0 !important; }
+
+body[data-page="sync"] .sync-page, body[data-page="thumbnails"] .sync-page { overflow: visible !important; overflow-x: visible !important; }
+
+/* Add title: the action bar stays in the page flow at the bottom so it never covers the last fields. */
+body[data-page="add"] .add-entry-footer { position: sticky !important; bottom: 0 !important; left: auto !important; right: auto !important; margin: 16px calc(var(--gutter, 16px) * -1) 0 !important; }
+body[data-page="add"] .app-shell { padding-bottom: 0; }
+body[data-page="add"] #page-content { padding-bottom: 0; }

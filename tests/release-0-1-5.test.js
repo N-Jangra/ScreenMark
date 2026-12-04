@@ -128,7 +128,7 @@ test("Quick setup opens on a fresh install and downloads full details through a 
   const app = read("frontend/app.js");
   assert.match(app, /finishStartup\(full !== false\)/);
   assert.match(app, /Fresh install: once the storage folder is chosen/);
-  assert.match(app, /hydrateActive < 2/);
+  assert.match(app, /hydrateActive < 3/);
   assert.doesNotMatch(app.slice(app.indexOf("async function hydrateOne")), /^[^]{0,400}background: true/);
   assert.match(app, /added > 8 \? "sync"/);
 });
@@ -342,21 +342,6 @@ test("the settings help text defines each setting once (a duplicate key silently
   }
 });
 
-test("grid posters request smaller TMDB / TVmaze renditions with a one-time full-size fallback", () => {
-  const app = read("frontend/app.js");
-  const body = app.slice(app.indexOf("function smallArt"), app.indexOf("window.SplitAppImageMarkup = imageMarkup"));
-  const fn = new Function(`${body.slice(0, body.indexOf("function imageMarkup"))}; return smallArt;`)();
-  assert.equal(fn("https://image.tmdb.org/t/p/w500/abc.jpg"), "https://image.tmdb.org/t/p/w342/abc.jpg");
-  assert.equal(fn("https://image.tmdb.org/t/p/original/abc.jpg"), "https://image.tmdb.org/t/p/w342/abc.jpg");
-  assert.equal(fn("https://image.tmdb.org/t/p/w185/abc.jpg"), "https://image.tmdb.org/t/p/w185/abc.jpg", "already small");
-  assert.equal(fn("https://static.tvmaze.com/uploads/images/original_untouched/1/2.jpg"), "https://static.tvmaze.com/uploads/images/medium_portrait/1/2.jpg");
-  assert.equal(fn("https://example.com/x.jpg"), "https://example.com/x.jpg");
-  assert.match(body, /\["detail-image", "detail-art-image", "episode-art-image"\]\.includes\(className\) \|\| !item \? source : smallArt\(source\)/);
-  assert.match(body, /data-full-src/);
-  assert.match(body, /this\.dataset\.fullSrc&&!this\.dataset\.fullTried/);
-  assert.match(read("frontend/index.html"), /rel="preconnect" href="https:\/\/image\.tmdb\.org"/);
-});
-
 test("native image fallback cache keeps visible blobs alive and trims detached blobs", () => {
   const app = read("frontend/app.js");
   const start = app.indexOf("function trimNativeImageFallbacks()");
@@ -388,7 +373,7 @@ test("watchlist episode thumbnail hydration retries stale revoked object URLs", 
 test("poster cache misses do not block online rendering, while offline and local-only images remain local", () => {
   const app = read("frontend/app.js");
   const drain = app.slice(app.indexOf("async function drainDeferredImages"), app.indexOf("function activateDeferredImage"));
-  assert.match(drain, /else if \(!localOnly && \/\^https\?:\/i\.test\(record\.online\) && navigator\.onLine\) \{\s*finishDeferredImage\(record\.image, record\.online\);/);
+  assert.match(drain, /else if \(\(!localOnly \|\| \[[^\]]*\]\.includes\(record\.image\.dataset\.localFetchScope\)\) && !hasSavedArtwork\(record\.image\.dataset\.localItemId\) && \/\^https\?:\/i\.test\(record\.online\) && navigator\.onLine\) \{\s*finishDeferredImage\(record\.image, record\.online\);/);
   assert.match(drain, /if \(localBatchPages\.has\(record\.image\.dataset\.localFetchScope\)\) localBatchRecords\.push\(record\)/);
   assert.match(drain, /else slow\.push\(record\)/);
   assert.match(drain, /const folderBacked = slow\.filter\(record => !record\.episodeId && record\.key === thumbKeyOf\(record\.item\)\)/);

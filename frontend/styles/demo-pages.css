@@ -110,17 +110,17 @@ body[data-page="discover"] .topbar .header-type:not([hidden]) .lens-tab { min-he
 /* ── home ────────────────────────────────────────────────────────────────── */
 
 /* Refresh status uses its in-page toolbar as the only header and keeps the report card content-sized. */
-body[data-page="sync"] .topbar { display: none; }
-body[data-page="sync"] .app-shell { max-width: 760px; padding-top: 0 !important; }
-body[data-page="sync"] #page-content { min-height: 0; margin: 0; padding-top: 0; }
-body[data-page="sync"] .sync-page { width: 100%; min-height: 0; align-content: start; gap: 12px; margin: 0 auto; padding: 0 0 16px; }
-body[data-page="sync"] .sync-page > .settings-subpage-heading { position: sticky; top: 0; display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); align-items: center; gap: 8px; min-height: 58px; margin: 0 calc(var(--gutter) * -1); padding: max(8px,env(safe-area-inset-top)) var(--gutter) 8px; border-bottom: 1px solid var(--line); background: color-mix(in srgb,var(--surface) 94%,transparent); }
-body[data-page="sync"] .sync-page > .settings-subpage-heading h1 { grid-column: 2; grid-row: 1; margin: 0; color: var(--legacy-text); font: 750 1.05rem/1.2 var(--font-heading,system-ui,sans-serif); letter-spacing: -.015em; white-space: nowrap; }
-body[data-page="sync"] .sync-page > .settings-subpage-heading .settings-back { grid-column: 1; grid-row: 1; align-self: center; margin: 0; padding: 7px 0; font-size: .8rem; white-space: nowrap; }
-body[data-page="sync"] .sync-page > .settings-subpage-heading .settings-back span { font-size: 1.1rem; vertical-align: -1px; }
-body[data-page="sync"] .sync-refresh-action { grid-column: 3; grid-row: 1; justify-self: end; display: grid; place-items: center; width: 38px; height: 38px; padding: 0; border: 1px solid var(--line); border-radius: 50%; background: var(--surface-2); color: var(--accent-text,var(--accent)); }
-body[data-page="sync"] .sync-refresh-action svg { width: 18px; height: 18px; }
-body[data-page="sync"] .sync-refresh-action:disabled { opacity: .5; }
+body[data-page="sync"] .topbar, body[data-page="thumbnails"] .topbar { display: none; }
+body[data-page="sync"] .app-shell, body[data-page="thumbnails"] .app-shell { max-width: 760px; padding-top: 0 !important; }
+body[data-page="sync"] #page-content, body[data-page="thumbnails"] #page-content { min-height: 0; margin: 0; padding-top: 0; }
+body[data-page="sync"] .sync-page, body[data-page="thumbnails"] .sync-page { width: 100%; min-height: 0; align-content: start; gap: 12px; margin: 0 auto; padding: 0 0 16px; }
+body[data-page="sync"] .sync-page > .settings-subpage-heading, body[data-page="thumbnails"] .sync-page > .settings-subpage-heading { position: sticky; top: 0; display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); align-items: center; gap: 8px; min-height: 58px; margin: 0 calc(var(--gutter) * -1); padding: max(8px,env(safe-area-inset-top)) var(--gutter) 8px; border-bottom: 1px solid var(--line); background: color-mix(in srgb,var(--surface) 94%,transparent); }
+body[data-page="sync"] .sync-page > .settings-subpage-heading h1, body[data-page="thumbnails"] .sync-page > .settings-subpage-heading h1 { grid-column: 2; grid-row: 1; margin: 0; color: var(--legacy-text); font: 750 1.05rem/1.2 var(--font-heading,system-ui,sans-serif); letter-spacing: -.015em; white-space: nowrap; }
+body[data-page="sync"] .sync-page > .settings-subpage-heading .settings-back, body[data-page="thumbnails"] .sync-page > .settings-subpage-heading .settings-back { grid-column: 1; grid-row: 1; align-self: center; margin: 0; padding: 7px 0; font-size: .8rem; white-space: nowrap; }
+body[data-page="sync"] .sync-page > .settings-subpage-heading .settings-back span, body[data-page="thumbnails"] .sync-page > .settings-subpage-heading .settings-back span { font-size: 1.1rem; vertical-align: -1px; }
+body[data-page="sync"] .sync-refresh-action, body[data-page="thumbnails"] .sync-refresh-action { grid-column: 3; grid-row: 1; justify-self: end; display: grid; place-items: center; width: 38px; height: 38px; padding: 0; border: 1px solid var(--line); border-radius: 50%; background: var(--surface-2); color: var(--accent-text,var(--accent)); }
+body[data-page="sync"] .sync-refresh-action svg, body[data-page="thumbnails"] .sync-refresh-action svg { width: 18px; height: 18px; }
+body[data-page="sync"] .sync-refresh-action:disabled, body[data-page="thumbnails"] .sync-refresh-action:disabled { opacity: .5; }
 body[data-page="sync"] .sync-summary-card, body[data-page="sync"] .sync-empty  { min-height: 0; }
 
 .demo-up-next-rail::-webkit-scrollbar, .demo-collection-pills::-webkit-scrollbar { display: none; }
@@ -2021,11 +2021,11 @@ body[data-page="settings"] .source-options-page .source-option { gap: 8px; paddi
 body[data-page="settings"] .source-options-page .source-enable-card { margin-bottom: 4px; }
 
 /* Profile menu: "Reorder profile sections" is a normal row like the others */
-html body .profile-options-dialog nav > button[data-profile-reorder-open] { box-sizing:border-box; display:flex; align-items:center; justify-content:flex-start; gap:16px; width:100%; min-height:54px; margin:0; padding:0 20px; appearance:none; -webkit-appearance:none; border:0; border-bottom:1px solid var(--d-line2); border-radius:0; background:transparent; box-shadow:none; color:var(--d-t1); font:600 15px var(--d-font,inherit); text-align:left; cursor:pointer; }
-html body .profile-options-dialog nav > button[data-profile-reorder-open] svg { flex:none; width:20px; height:20px; color:var(--d-t1); }
-html body .profile-options-dialog nav > button[data-profile-reorder-open]:hover, html body .profile-options-dialog nav > button[data-profile-reorder-open]:focus-visible { background:var(--d-elev); outline:none; }
-html body .profile-options-dialog nav > button[data-profile-reorder-open]:hover svg { color:var(--d-gold); }
-html body .profile-options-dialog nav > button[data-profile-reorder-open]:active { transform:none; background:var(--d-elev); }
+html body .profile-options-dialog nav > button[data-profile-reorder-open], html body .profile-options-dialog nav > button[data-profile-refresh-thumbnails] { box-sizing:border-box; display:flex; align-items:center; justify-content:flex-start; gap:16px; width:100%; min-height:54px; margin:0; padding:0 20px; appearance:none; -webkit-appearance:none; border:0; border-bottom:1px solid var(--d-line2); border-radius:0; background:transparent; box-shadow:none; color:var(--d-t1); font:600 15px var(--d-font,inherit); text-align:left; cursor:pointer; }
+html body .profile-options-dialog nav > button[data-profile-reorder-open] svg, html body .profile-options-dialog nav > button[data-profile-refresh-thumbnails] svg { flex:none; width:20px; height:20px; color:var(--d-t1); }
+html body .profile-options-dialog nav > button[data-profile-reorder-open]:hover, html body .profile-options-dialog nav > button[data-profile-reorder-open]:focus-visible, html body .profile-options-dialog nav > button[data-profile-refresh-thumbnails]:hover, html body .profile-options-dialog nav > button[data-profile-refresh-thumbnails]:focus-visible { background:var(--d-elev); outline:none; }
+html body .profile-options-dialog nav > button[data-profile-reorder-open]:hover svg, html body .profile-options-dialog nav > button[data-profile-refresh-thumbnails]:hover svg { color:var(--d-gold); }
+html body .profile-options-dialog nav > button[data-profile-reorder-open]:active, html body .profile-options-dialog nav > button[data-profile-refresh-thumbnails]:active { transform:none; background:var(--d-elev); }
 
 /* Reorder page: one grouped list with dividers, clear Done action */
 html body .profile-reorder-dialog { background:var(--d-bg,var(--d-surface)); }
@@ -2048,3 +2048,19 @@ html body .profile-reorder-arrows button:disabled { opacity:.28; }
 .setup-tile.is-in-library .setup-poster { filter:grayscale(1) brightness(.55); opacity:.8; }
 .setup-tile.is-in-library .setup-tile-title { opacity:.55; }
 .setup-tile.is-in-library .setup-mark { display:none; }
+
+/* Edit profile: a long title or a wide picture row must never widen the page. */
+.profile-cover-page { grid-template-columns: minmax(0, 1fr); }
+.profile-cover-page > .profile-cover-block { min-width: 0; width: 100%; max-width: min(760px, 100%); box-sizing: border-box; }
+.profile-cover-library, .profile-avatar-editor, .profile-cover-setting, .profile-pick-head { min-width: 0; max-width: 100%; }
+.profile-pick-head .profile-cover-remove { flex: none; }
+.profile-pick-head strong { flex: 1 1 0; }
+.profile-cover-page .profile-pick-grid { min-width: 0; max-width: 100%; }
+
+/* Profile: less crowded hero and shelves. */
+.profile-page { gap: 30px; }
+.profile-shelf { gap: 14px; }
+.profile-section-heading { min-height: 34px; }
+.profile-identity { padding-bottom: 6px; }
+.profile-identity .profile-add-manual { min-height: 40px; margin: 0 0 12px auto; padding: 0 16px; font-size: 14px; }
+.profile-poster-title { bottom: 8px; padding: 22px 8px 9px; }

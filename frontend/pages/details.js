@@ -340,7 +340,7 @@
 
       const source = window.SplitAppMetadata.providers.find(row => row.key === (item.metadataSource || item.source));
       const loaded = detailData || {};
-      const image = detailImageSource(item.customCover || availableLocalImage(item.localThumbnailData) || availableLocalImage(item.localPortraitData) || localImageAt(item, "image") || localImageAt(item, `imageUrl:${item.image || loaded.portraitImage || loaded.image || ""}`) || localImageAt(item, "cachedDetails.portraitImage") || localImageAt(item, "cachedDetails.image") || loaded.portraitImage || loaded.image || item.image, true);
+      const image = detailImageSource((item.customCover && (availableLocalImage(localImageAt(item, `imageUrl:${item.customCover}`)) || availableLocalImage(item.localThumbnailData) || availableLocalImage(item.localPortraitData) || item.customCover)) || availableLocalImage(item.localThumbnailData) || availableLocalImage(item.localPortraitData) || localImageAt(item, "image") || localImageAt(item, `imageUrl:${item.image || loaded.portraitImage || loaded.image || ""}`) || localImageAt(item, "cachedDetails.portraitImage") || localImageAt(item, "cachedDetails.image") || loaded.portraitImage || loaded.image || item.image, true);
       const landscape = detailImageSource(localImageAt(item, "cachedDetails.landscapeImage") || localImageAt(item, "cachedDetails.backgroundImage") || localImageAt(item, `imageUrl:${item.backdrop || loaded.landscapeImage || loaded.backgroundImage || ""}`) || loaded.landscapeImage || loaded.backgroundImage, true);
       const heroBackdrop = landscape ? detailImageMarkup(item, landscape, `${item.title} background`, "detail-background-image") : "";
       const hasSummary = Boolean(loaded.description || item.description || item.summary);
@@ -461,7 +461,10 @@
           ? detailPlaceholders.synopsis
           : `<section class="detail-section demo-overview-section"><h3>${useSynopsisLayout ? "Synopsis" : "Overview"}</h3><p class="detail-description">${esc(summary)}</p>${synopsisTrailer}</section>${detailPlaceholders.synopsis}`) : ""
       };
-      const epInfo = canProgress && item.category === "series" ? window.SplitAppLibrary.episodeInfo(item) : null;
+      // The in-memory copy of a title keeps only a few episodes (the next, the last watched, an upcoming one). Once the full guide is
+      // loaded, track from that, otherwise the rail starts over at season 1 for a show watched up to season 4 or 5.
+      const fullGuide = loaded?.sections?.some(section => section?.kind === "episodes") && !loaded.compact;
+      const epInfo = canProgress && item.category === "series" ? window.SplitAppLibrary.episodeInfo(fullGuide ? { ...item, cachedDetails: loaded } : item) : null;
       const unifiedProgress = epInfo ? (() => {
         const episodeSectionIndex = (loaded.sections || []).findIndex(section => section.kind === "episodes");
         const episodeSection = loaded.sections?.[episodeSectionIndex];

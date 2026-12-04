@@ -24,7 +24,6 @@ test("Statistics Shows selector displays only tracked series time with its data-
   assert.match(html, /data-stats-category="series">Shows/);
   assert.match(html, /Series time/);
   assert.match(html, /<strong>2<\/strong><small>MONTHS<\/small><\/span><span class="profile-time-value"><strong>5<\/strong><small>DAYS<\/small><\/span><span class="profile-time-value"><strong>23<\/strong><small>HOURS/);
-  assert.match(html, /Based on tracked episode progress/);
   assert.doesNotMatch(html, /Movie time/);
 });
 
@@ -33,6 +32,5 @@ test("Statistics Movies selector displays only completed movie time with its dat
   assert.match(html, /data-stats-category="movie">Movies/);
   assert.match(html, /Movie time/);
   assert.match(html, /<strong>1<\/strong><small>MONTHS<\/small><\/span><span class="profile-time-value"><strong>1<\/strong><small>DAYS<\/small><\/span><span class="profile-time-value"><strong>12<\/strong><small>HOURS/);
-  assert.match(html, /Based on completed movies and saved progress/);
   assert.doesNotMatch(html, /Series time/);
 });

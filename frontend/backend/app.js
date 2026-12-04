@@ -250,7 +250,7 @@
   function setArtworkFormat(value) { artworkFormat = ["images", "packs", "both"].includes(value) ? value : "both"; }
   function setArtworkMaxEdge(value) { const edge = Number(value); artworkMaxEdge = [500, 800, 1000, 1280].includes(edge) ? edge : 500; }
   // Posters and list art stay at the standard size; backdrops, screenshots and gallery pictures follow the chosen size.
-  const artworkEdgeFor = candidate => candidate?.paths?.some(path => path.length === 1 && path[0] === "image") ? 500 : artworkMaxEdge;
+  const artworkEdgeFor = candidate => candidate?.paths?.some(path => path.length === 1 && path[0] === "image") ? 342 : artworkMaxEdge;
   function collectImageCandidates(item) {
     if (imageStorage === "online") return [];
     const candidates = collectAllImageCandidates(item);
@@ -354,6 +354,13 @@
     return `${value.length}:${(hash >>> 0).toString(16)}`;
   }
 
+  // One pack writer: every pack append / migrate runs through this queue, one at a time, so sync, open and the Artwork page never interleave writes.
+  let packWriterTail = Promise.resolve();
+  function packWriter(task) {
+    const run = packWriterTail.then(task, task);
+    packWriterTail = run.catch(() => {});
+    return run;
+  }
   function artworkExtension(mimeType) {
     const mime = String(mimeType || "").split(";")[0].trim().toLowerCase();
     return ({ "image/webp": "webp", "image/jpeg": "jpg", "image/png": "png", "image/avif": "avif", "image/gif": "gif" })[mime] || "bin";
@@ -362,13 +369,21 @@
     const extension = String(fileName || "").split(".").pop().toLowerCase();
     return ({ webp: "image/webp", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", avif: "image/avif", gif: "image/gif" })[extension] || "application/octet-stream";
   }
-  function isArtworkFileName(name) { return name === "art.pack" || /^\.(?:thumbnail|image-\d+)(?:\.[a-z0-9]+)?$/i.test(String(name || "")); }
+  // File names come from the picture's source URL, not its list position, so a refreshed episode list never shifts them.
+  function artworkStem(candidate) {
+    if (candidate.paths.some(path => path.length === 1 && path[0] === "image")) return ".thumbnail";
+    let hash = 0x811c9dc5;
+    const text = String(candidate.source || "");
+    for (let index = 0; index < text.length; index++) { hash ^= text.charCodeAt(index); hash = Math.imul(hash, 0x01000193) >>> 0; }
+    return `.image-${hash.toString(16).padStart(8, "0")}`;
+  }
+  function isArtworkFileName(name) { return name === "art.pack" || /^\.(?:thumbnail|image-[0-9a-f]+)(?:\.[a-z0-9]+)?$/i.test(String(name || "")); }
   function isThumbnailFileName(name) { return /^\.thumbnail(?:\.[a-z0-9]+)?$/i.test(String(name || "")); }
 
   function relinkExistingArtwork(candidates, files) {
     const localImageFiles = [];
     for (const [candidateIndex, candidate] of candidates.entries()) {
-      const stem = candidate.paths.some(path => path.length === 1 && path[0] === "image") ? ".thumbnail" : `.image-${candidateIndex}`;
+      const stem = artworkStem(candidate);
       const savedFile = files.find(file => file.uri && file.name.startsWith(`${stem}.`) && isArtworkFileName(file.name));
       if (savedFile) localImageFiles.push({ paths: candidate.paths, fileName: savedFile.name, mimeType: artworkMimeType(savedFile.name) });
     }
@@ -529,9 +544,10 @@
   // directory level, especially for large libraries), and every artwork batch used to repeat it. Cache the
   // index for a short time and drop it whenever we write to the folder.
   let gamesIndexCache = null;
-  function invalidateGamesIndex() { gamesIndexCache = null; }
+  const parentListings = new Map();
+  function invalidateGamesIndex() { gamesIndexCache = null; parentListings.clear(); }
   function getGamesIndex(plugin, uri) {
-    if (gamesIndexCache && gamesIndexCache.uri === uri && Date.now() - gamesIndexCache.at < 30000) return gamesIndexCache.promise;
+    if (gamesIndexCache && gamesIndexCache.uri === uri && Date.now() - gamesIndexCache.at < 600000) return gamesIndexCache.promise;
     const promise = (async () => {
       const root = (await plugin.listFiles({ uri }))?.files || [];
       const tree = root.find(file => file.name === folderTreeName && file.uri);
@@ -553,18 +569,30 @@
       return index;
     })();
     gamesIndexCache = { uri, at: Date.now(), promise };
-    promise.catch(() => { if (gamesIndexCache?.promise === promise) gamesIndexCache = null; });
+    promise.then(() => { if (gamesIndexCache?.promise === promise) gamesIndexCache.ready = true; }, () => { if (gamesIndexCache?.promise === promise) gamesIndexCache = null; });
     return promise;
   }
 
   // Resolve one current-layout title folder by its known path. Detail views
   // should not enumerate every provider/category folder just to open one image.
   async function findItemFolder(plugin, uri, item) {
-    const root = (await plugin.listFiles({ uri }))?.files || [];
+    // Fast path: the cached folder index already knows the current layout's folder, so skip listing every level (slow on large libraries).
+    // Only when that index is already built: building it lists every title folder, which takes minutes on a slow device and used to
+    // hold up opening a single title.
+    if (gamesIndexCache?.ready && gamesIndexCache.uri === uri) { try { const quick = (await gamesIndexCache.promise).get(itemFolderIndexKey(item)); if (quick?.uri) return quick; } catch (_) {} }
+    // Walk the known path instead: three short listings (the parent listings are reused for a minute), not one per title.
+    const listParent = async directoryUri => {
+      const hit = parentListings.get(directoryUri);
+      if (hit && Date.now() - hit.at < 60000) return hit.files;
+      const files = (await plugin.listFiles({ uri: directoryUri }))?.files || [];
+      parentListings.set(directoryUri, { at: Date.now(), files });
+      return files;
+    };
+    const root = await listParent(uri);
     let directory = root.find(file => file.name === folderTreeName && file.uri);
     if (directory) {
       for (const name of itemFolderPath(item).slice(1)) {
-        const entries = (await plugin.listFiles({ uri: directory.uri }))?.files || [];
+        const entries = await listParent(directory.uri);
         directory = entries.find(file => file.name === name && file.uri);
         if (!directory) break;
       }
@@ -584,21 +612,21 @@
     if (!Array.isArray(items) || !plugin?.listFiles || !plugin?.readBinaryFile) return 0;
     const uri = await getFolderUri({ prompt: false });
     if (!uri) return 0;
-    const folders = await getGamesIndex(plugin, uri);
-    if (!folders.size) return 0;
     const hasLocalUrl = value => Boolean(value) && (!/^blob:/i.test(String(value)) || isFolderImageUrlAvailable(value));
-    const queue = items.filter(item => isLibraryItem(item) && ((!hasLocalUrl(item.localPortraitData) && !hasLocalUrl(item.localThumbnailData)) || (!hasLocalUrl(item.localLandscapeData) && (item.backdrop || item.cachedDetails?.landscapeImage))) && (item.thumbnailPath || (Array.isArray(item.localImageFiles) && item.localImageFiles.length)));
+    const queue = items.filter(item => isLibraryItem(item) && ((!hasLocalUrl(item.localPortraitData) && !hasLocalUrl(item.localThumbnailData)) || (!hasLocalUrl(item.localLandscapeData) && (item.backdrop || item.cachedDetails?.landscapeImage))) && (item.thumbnailPath || item.posterBackfill || (Array.isArray(item.localImageFiles) && item.localImageFiles.length)));
     let done = 0;
     let queueIndex = 0;
     const worker = async () => {
       while (queueIndex < queue.length) {
         const item = queue[queueIndex++], id = itemDirectoryName(item), category = categoryFolderName(item);
-        const folder = folders.get(itemFolderIndexKey(item)) || folders.get(`${category}/${id}`) || folders.get(`${category === "series" ? "shows" : "movies"}/${id}`) || folders.get(`titles/${id}`) || folders.get(id);
+        let folder = null;
+        try { folder = await findItemFolder(plugin, uri, item); } catch (_) {}
         if (!folder) continue;
         try {
           const files = (await plugin.listFiles({ uri: folder.uri }))?.files || [];
           const name = item.thumbnailPath ? String(item.thumbnailPath).split("/").pop() : ".thumbnail";
-          const thumbnail = files.find(file => file.name === name && file.uri);
+          // A title saved without a .thumbnail file still gets a list poster from its first saved picture.
+          const thumbnail = files.find(file => file.name === name && file.uri) || (item.posterBackfill ? files.find(file => /^\.thumbnail\.\w+$/i.test(file.name) && file.uri) || files.find(file => /^\.image-0\.\w+$/i.test(file.name) && file.uri) : null);
           const { base64Content } = thumbnail ? await plugin.readBinaryFile({ uri: thumbnail.uri, maxBytes: 16 * 1024 * 1024 }) : {};
           if (base64Content) {
             const binary = atob(base64Content), bytes = new Uint8Array(binary.length);
@@ -650,6 +678,11 @@
     // guide remains in IndexedDB. Recover it before resolving an episode URL
     // against the per-title folder, especially for legacy artwork-only folders.
     if (item?.cachedDetails?.compact && typeof detailedItem === "function") item = await detailedItem(item);
+    // The title in the list can hold a shortened episode list that is not marked compact. A lookup for an episode still or a gallery
+    // picture needs the stored full guide, otherwise those pictures are unknown here and their tiles stay empty.
+    if (!options.cacheOnly && !options.coreOnly && item?.id != null && window.SplitAppIDB?.getDetails) {
+      try { const full = await window.SplitAppIDB.getDetails(item.id); if (full && !full.compact && JSON.stringify(full.sections || "").length > JSON.stringify(item.cachedDetails?.sections || "").length) item = { ...item, cachedDetails: full }; } catch (_) {}
+    }
     const result = {};
     const onlySource = typeof options.source === "string" ? options.source : "";
     const onlySources = new Set(Array.isArray(options.sources) ? options.sources.map(String) : []);
@@ -677,7 +710,9 @@
           try {
             const saved = JSON.parse((await folderPlugin.readFile({ uri: index.uri }))?.content || "null");
             if (saved && String(saved.id) === String(item.id)) {
-              item.cachedDetails = saved.cachedDetails || item.cachedDetails;
+              // The folder's per-title index keeps only a short episode list; never let it replace a fuller guide already in hand.
+              const sectionSize = details => JSON.stringify(details?.sections || "").length;
+              if (!item.cachedDetails || !saved.cachedDetails || sectionSize(saved.cachedDetails) >= sectionSize(item.cachedDetails)) item.cachedDetails = saved.cachedDetails || item.cachedDetails;
               item.image ||= saved.image || "";
               item.backdrop ||= saved.backdrop || "";
               item.customCover ||= saved.customCover || "";
@@ -785,7 +820,7 @@
       const indexedImageFiles = Array.isArray(item?.localImageFiles) ? item.localImageFiles : [];
       const candidates = collectImageCandidates(item);
       const migrationEntries = artworkEntries.filter(entry => missingPackedKeys.has(entry.stableKey));
-      if (folder && migrationEntries.length && indexedImageFiles.length >= 3 && plugin.packMigrate && artworkFormat !== "images" && !options.cacheOnly) {
+      if (folder && item.category === "series" && migrationEntries.length && indexedImageFiles.length >= 3 && plugin.packMigrate && artworkFormat !== "images" && !options.cacheOnly) {
         const migrationSources = new Set(migrationEntries.map(entry => entry.signature));
         const migrationRefs = indexedImageFiles.flatMap(imageRef => {
           const candidate = candidates.find(row => row.paths.some(path => imageRef.paths?.some(saved => saved.length === path.length && saved.every((part, index) => String(part) === String(path[index])))));
@@ -793,7 +828,7 @@
           return entry && migrationSources.has(entry.signature) ? [{ fileName: imageRef.fileName, packKey: entry.packKey, signature: entry.signature, mimeType: imageRef.mimeType, kind: entry.kind, season: entry.season, number: entry.number }] : [];
         });
         try {
-          const migration = await plugin.packMigrate({ uri, dirPath: itemFolderPath(item), refs: migrationRefs });
+          const migration = await packWriter(() => plugin.packMigrate({ uri, dirPath: itemFolderPath(item), refs: migrationRefs }));
           const verifiedEntries = window.SplitAppArtPack?.verifiedMigrationEntries(artworkEntries, migration) || [];
           if (verifiedEntries.length) {
             const detailRows = [], thumbRows = [];
@@ -877,7 +912,7 @@
     });
   }
 
-  async function makeThumbnail(source, edge = 500) {
+  async function makeThumbnail(source, edge = 342) {
     if (typeof source !== "string" || !source) return null;
     if (/^http:\/\//i.test(source)) return null;
     if (!/^https:\/\//i.test(source) && !/^data:image\//i.test(source)) return null;
@@ -1000,7 +1035,7 @@
       // write had committed, so the last visible counter could sit at 100%
       // while the item was still running. Smaller commits also reduce peak
       // base64/Blob memory on WebView devices with large episode guides.
-      const batchSize = 3;
+      const batchSize = 8;
       for (let offset = 0; offset < entries.length; offset += batchSize) {
         const batch = entries.slice(offset, offset + batchSize);
         let already;
@@ -1012,7 +1047,7 @@
           continue;
         }
         const writes = [];
-        const outcomes = await mapLimited(batch, 3, async ([key, signature, episodeId]) => {
+        const outcomes = await mapLimited(batch, 6, async ([key, signature, episodeId]) => {
           if (already.has(key)) return { cached: 1 };
           try {
             const image = await downloadThumbnail(signature);
@@ -1197,7 +1232,7 @@
     return null;
   }
 
-  async function syncFolderTree(payload, uri, { preserveUnlisted = false, localOnlyArtwork = false, targetItemOnly = false, onProgress } = {}) {
+  async function syncFolderTree(payload, uri, { preserveUnlisted = false, localOnlyArtwork = false, targetItemOnly = false, seriesPackOnly = false, onProgress } = {}) {
     const plugin = window.Capacitor?.Plugins?.BackupFolder;
     if (!uri || !plugin?.writeNestedFile || !plugin?.writeNestedBinaryFile) return;
     const treePath = [folderTreeName];
@@ -1314,7 +1349,7 @@
         const cacheFilesExist = async files => {
           if (!Array.isArray(files)) return false;
           const present = new Set((await loadExistingFiles()).map(file => file.name));
-          return files.every(file => present.has(file.fileName) || (artworkFormat === "packs" && file.packKey && present.has("art.pack")));
+          return files.every(file => present.has(file.fileName) || (file.packKey && present.has("art.pack") && (artworkFormat === "packs" || item.category === "series")));
         };
         const cachedImages = imageHashes[id];
         // A persisted fingerprint proves ScreenMark wrote this unchanged item
@@ -1393,7 +1428,7 @@
             // Older folders can contain the artwork files without the compact
             // index that links them to cachedDetails paths. Rebuild those links
             // from the stable filename sequence instead of downloading again.
-            const stem = candidate.paths.some(path => path.length === 1 && path[0] === "image") ? ".thumbnail" : `.image-${candidateIndex}`;
+            const stem = artworkStem(candidate);
             const savedFile = destinationItem && existingFiles.find(file => file.name.startsWith(`${stem}.`) && isArtworkFileName(file.name));
             if (savedFile) {
               usedFileNames.add(savedFile.name);
@@ -1403,10 +1438,10 @@
             const image = await cachedImageForFolder(item, candidate)
               || (localOnlyArtwork && !/^data:image\//i.test(candidate.source) ? null : await makeThumbnail(candidate.source, artworkEdgeFor(candidate)));
             if (image?.base64Content) {
-              const stem = candidate.paths.some(path => path.length === 1 && path[0] === "image") ? ".thumbnail" : `.image-${candidateIndex}`;
+              const stem = artworkStem(candidate);
               const fileName = `${stem}.${artworkExtension(image.mimeType)}`;
               usedFileNames.add(fileName);
-              if (artworkFormat !== "packs" || stem === ".thumbnail") await plugin.writeNestedBinaryFile({ uri, dirPath, fileName, base64Content: image.base64Content });
+              if ((artworkFormat !== "packs" && !(seriesPackOnly && item.category === "series")) || stem === ".thumbnail") await plugin.writeNestedBinaryFile({ uri, dirPath, fileName, base64Content: image.base64Content });
               localImageFiles.push({ paths: candidate.paths, fileName, mimeType: image.mimeType });
               packPayloadByCandidate.set(candidate, image.base64Content);
             } else {
@@ -1425,19 +1460,14 @@
           const entry = candidate && artworkCacheEntries(item).find(row => row.signature === candidate.source);
           return entry ? { ...ref, packKey: entry.packKey, signature: entry.signature, kind: entry.kind, season: entry.season, number: entry.number } : ref;
         });
-        if (imageWritten && !localOnlyArtwork && plugin.packAppend && artworkFormat !== "images") {
+        if (imageWritten && (!localOnlyArtwork || (seriesPackOnly && item.category === "series")) && plugin.packAppend && artworkFormat !== "images") {
           try {
             const entriesByKey = new Map();
             for (const ref of item.localImageFiles) {
               if (!ref.packKey) continue;
               const candidate = candidates.find(row => row.paths.some(path => ref.paths?.some(savedPath => savedPath.length === path.length && savedPath.every((part, index) => String(part) === String(path[index])))));
               let base64Content = candidate && packPayloadByCandidate.get(candidate) || "";
-              if (!base64Content && destinationItem) {
-                const existingFile = existingFiles.find(row => row.name === ref.fileName && row.uri);
-                if (existingFile && plugin.readBinaryFile) {
-                  base64Content = (await plugin.readBinaryFile({ uri: existingFile.uri, maxBytes: 16 * 1024 * 1024 }))?.base64Content || "";
-                }
-              }
+              // Pictures already saved in the folder are not re-read here to fill a pack; the Artwork page's pack builder does that.
               if (!base64Content && !destinationItem && legacyItem) {
                 const legacy = legacyFiles.find(row => row.name === ref.fileName && row.uri);
                 if (legacy) base64Content = (await plugin.readBinaryFile({ uri: legacy.uri, maxBytes: 16 * 1024 * 1024 }))?.base64Content || "";
@@ -1445,10 +1475,10 @@
               if (base64Content) entriesByKey.set(ref.packKey, { key: ref.packKey, sig: ref.signature || ref.fileName, mime: ref.mimeType || "application/octet-stream", kind: ref.kind || "art", season: ref.season, number: ref.number, base64Content });
             }
             // One-picture titles (most movies) keep their single image file; a pack is written for several pictures or when one already exists.
-            const wantsPack = artworkFormat === "packs" || item.localImageFiles.length >= 3 || existingFiles.some(file => file.name === "art.pack");
+            const wantsPack = item.category === "series" && (artworkFormat === "packs" || item.localImageFiles.length >= 3 || existingFiles.some(file => file.name === "art.pack"));
             const entries = wantsPack ? [...entriesByKey.values()] : [];
             if (entries.length) {
-              await plugin.packAppend({ uri, dirPath, entries });
+              await packWriter(() => plugin.packAppend({ uri, dirPath, entries }));
               const detailRows = entries.map(entry => {
                 const cacheEntry = artworkCacheEntries(item).find(row => row.packKey === entry.key);
                 const binary = atob(entry.base64Content), bytes = new Uint8Array(binary.length);
@@ -1642,10 +1672,19 @@
     const uri = activeFolderUri;
     const task = folderArtworkQueue.catch(() => {}).then(async () => {
       if (uri !== activeFolderUri) return { skipped: true };
+      // List copies of a show only carry a short episode list; saving from them left most episode pictures out of the folder and the pack.
+      let listDetails = null;
+      if (item.category === "series" && window.SplitAppIDB?.getDetails) {
+        try {
+          const full = await window.SplitAppIDB.getDetails(item.id);
+          if (full && (full.sections || []).reduce((n, sec) => n + (sec?.items?.length || 0), 0) > (item.cachedDetails?.sections || []).reduce((n, sec) => n + (sec?.items?.length || 0), 0)) { listDetails = item.cachedDetails; item.cachedDetails = full; }
+        } catch (_) {}
+      }
       const before = `${itemFingerprint(folderIndexItem(item))}|${imageFingerprint(collectImageCandidates(item))}`;
       const syncKey = `${uri}:${item.id}`;
       if (folderArtworkSynced.get(syncKey) === before) return { complete: true, cached: true, localImageFiles: item.localImageFiles || [], thumbnailPath: item.thumbnailPath || "" };
-      await syncFolderTree({ items: [item], history: [], preferences: {} }, uri, { preserveUnlisted: true, targetItemOnly: true });
+      try { await syncFolderTree({ items: [item], history: [], preferences: {} }, uri, { preserveUnlisted: true, targetItemOnly: true }); }
+      finally { if (listDetails) item.cachedDetails = listDetails; }
       const candidates = collectImageCandidates(item), files = item.localImageFiles || [];
       const complete = files.length >= candidates.length;
       if (complete) folderArtworkSynced.set(syncKey, `${itemFingerprint(folderIndexItem(item))}|${imageFingerprint(candidates)}`);
@@ -1654,6 +1693,34 @@
     });
     folderArtworkQueue = task.catch(() => {});
     return task;
+  }
+
+  // Saves one title's already-cached pictures into its folder (and, for a series, its art pack) from the FULL saved details.
+  // Works offline: it reads only the device cache. Returns how many pictures the folder now holds for the title.
+  async function saveItemArtworkToFolder(item) {
+    const plugin = window.Capacitor?.Plugins?.BackupFolder;
+    const uri = await getFolderUri({ prompt: false });
+    if (!item?.id || !uri || !plugin?.listFiles) return { skipped: true };
+    let source = item;
+    if (item.category === "series" && window.SplitAppIDB?.getDetails) {
+      try { const full = await window.SplitAppIDB.getDetails(item.id); if (full) source = { ...item, cachedDetails: full }; } catch (_) {}
+    }
+    await syncFolderTree({ items: [source], history: [], preferences: {} }, uri, { preserveUnlisted: true, localOnlyArtwork: true, targetItemOnly: true, seriesPackOnly: true });
+    if (source !== item) for (const key of ["localImageFiles", "thumbnailPath", "thumbnailMime", "localImageFingerprint"]) { if (source[key] === undefined) delete item[key]; else item[key] = source[key]; }
+    // Titles whose pictures are not in the cache under the folder's keys (most movies) still get a .thumbnail file from the cached list poster.
+    if (!item.thumbnailPath && window.SplitAppIDB?.getThumbs && plugin.writeNestedBinaryFile) {
+      try {
+        const keyed = ((await window.SplitAppIDB.listThumbKeys?.()) || []).find(row => row[0] === `${String(item.id)}:p`);
+        const hit = keyed ? (await window.SplitAppIDB.getThumbs([[keyed[0], keyed[1]]]))?.[0] : null;
+        if (hit?.[1]) {
+          const mimeType = hit[1].type || "image/webp";
+          const fileName = `.thumbnail.${artworkExtension(mimeType)}`, dirPath = itemFolderPath(item);
+          await plugin.writeNestedBinaryFile({ uri, dirPath, fileName, base64Content: await blobAsBase64(hit[1]) });
+          item.thumbnailPath = `${dirPath.join("/")}/${fileName}`; item.thumbnailMime = mimeType;
+        }
+      } catch (_) {}
+    }
+    return { files: (source.localImageFiles || []).length, thumbnail: Boolean(source.thumbnailPath) };
   }
 
   async function repairFolderArtwork(items, onProgress) {
@@ -1701,15 +1768,21 @@
     const uri = plugin?.packMigrate && plugin?.listFiles ? await getFolderUri({ prompt: false }) : "";
     if (!uri) { summary.unavailable = true; return summary; }
     const list = Array.isArray(items) ? items : [];
+    // A title missing from the folder index would otherwise re-list the whole games folder every time; do that at most once per run.
+    let relisted = false;
+    // Listing the folder of a large library is slow the first time; say so (and do it once, up front) instead of sitting on 0%.
+    if (onProgress) onProgress({ ...summary, total: list.length, current: "", indexing: true });
+    try { await getGamesIndex(plugin, uri); } catch (_) {}
     for (let position = 0; position < list.length; position++) {
       if (shouldStop?.()) break;
       if (beforeEach) { await beforeEach(); if (shouldStop?.()) break; }
       await new Promise(resolve => setTimeout(resolve, 0));
+      if (onProgress) onProgress({ ...summary, total: list.length, current: list[position]?.title || "", working: true });
       let item = list[position];
       summary.checked += 1;
       try {
         if (item?.cachedDetails?.compact && typeof detailedItem === "function") item = await detailedItem(item);
-        const folder = await findItemFolder(plugin, uri, item);
+        const folder = await (relisted ? (await getGamesIndex(plugin, uri)).get(itemDirectoryName(item)) : findItemFolder(plugin, uri, item));
         if (!folder) { summary.noFolder += 1; continue; }
         const files = (await plugin.listFiles({ uri: folder.uri }))?.files || [];
         const hadPack = files.some(file => file.name === "art.pack" && file.uri);
@@ -1725,14 +1798,15 @@
           return entry && files.some(file => file.name === imageRef.fileName && file.uri) ? [{ fileName: imageRef.fileName, packKey: entry.packKey, signature: entry.signature, mimeType: imageRef.mimeType, kind: entry.kind, season: entry.season, number: entry.number }] : [];
         });
         if (!refs.length) { summary.noArtwork += 1; continue; }
+        if (item.category !== "series") { summary.skippedSmall += 1; continue; }
         if (!hadPack && refs.length < (artworkFormat === "packs" ? 1 : MIN_PACK_FILES)) { summary.skippedSmall += 1; continue; }
-        const migration = await plugin.packMigrate({ uri, dirPath: itemFolderPath(item), refs });
+        const migration = await packWriter(() => plugin.packMigrate({ uri, dirPath: itemFolderPath(item), refs }));
         const verified = window.SplitAppArtPack?.verifiedMigrationEntries(entries, migration) || [];
         if (verified.length) { summary.migrated += 1; summary.verifiedEntries += verified.length; }
         else if (hadPack && migration?.success === true) summary.alreadyPacked += 1;
         else summary.failed += 1;
       } catch (error) { summary.failed += 1; console.warn(`Could not build the artwork pack for ${item?.title || item?.id}`, error); }
-      if (onProgress && (position % 10 === 9 || position === list.length - 1)) onProgress({ ...summary, total: list.length });
+      if (onProgress) onProgress({ ...summary, total: list.length, current: item?.title || "" });
     }
     return summary;
   }
@@ -1758,7 +1832,7 @@
         const title = titles[next++];
         let files = [];
         try { files = await list(title.uri); } catch (_) { continue; }
-        const pack = files.find(file => file.name === "art.pack"), legacy = files.filter(file => /^\.image-\d+\./.test(file.name)), thumb = files.find(file => /^\.thumbnail\./.test(file.name));
+        const pack = files.find(file => file.name === "art.pack"), legacy = files.filter(file => /^\.image-[0-9a-f]+\./.test(file.name)), thumb = files.find(file => /^\.thumbnail\./.test(file.name));
         const packBytes = Number(pack?.size) || 0, legacyBytes = legacy.reduce((sum, file) => sum + (Number(file.size) || 0), 0), thumbBytes = Number(thumb?.size) || 0;
         const total = packBytes + legacyBytes + thumbBytes;
         result.titles += 1;
@@ -2688,6 +2762,7 @@
     save,
     saveLibraryItemToIDB,
     repairFolderArtwork,
+    saveItemArtworkToFolder,
     chooseFolder,
     loadItemImages,
     backfillArtPacks,
@@ -2696,6 +2771,7 @@
     cacheArtwork,
     artworkCacheEntries,
     hydrateThumbnails,
+    makeThumbnail,
     isImageObjectUrlAvailable: isFolderImageUrlAvailable,
     setImageStorage,
     setArtworkFormat,

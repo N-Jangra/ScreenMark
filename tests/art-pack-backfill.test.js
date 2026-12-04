@@ -21,18 +21,18 @@ test("pack index lookup matches the provider-renamed art.index.json", () => {
 test("one-picture titles do not get a pack", () => {
   assert.match(source, /const MIN_PACK_FILES = 3;/);
   assert.match(body, /!hadPack && refs\.length < \(artworkFormat === "packs" \? 1 : MIN_PACK_FILES\)\) \{ summary\.skippedSmall/);
-  assert.match(source, /const wantsPack = artworkFormat === "packs" \|\| item\.localImageFiles\.length >= 3 \|\| existingFiles\.some/);
+  assert.match(source, /const wantsPack = item\.category === "series" && \(artworkFormat === "packs" \|\| item\.localImageFiles\.length >= 3 \|\| existingFiles\.some/);
   assert.match(source, /indexedImageFiles\.length >= 3 && plugin\.packMigrate && artworkFormat !== "images"/);
 });
 
 test("the backfill has a Storage button and a one-time automatic run that waits for quiet", () => {
   const app = fs.readFileSync(path.join(__dirname, "..", "frontend", "app.js"), "utf8");
   const settings = fs.readFileSync(path.join(__dirname, "..", "frontend", "pages", "settings.js"), "utf8");
-  assert.match(settings, /action\("art-pack-backfill"/);
+  assert.match(settings, /button\("art-pack-backfill"/);
   assert.match(app, /action === "art-pack-backfill"/);
   assert.match(app, /scheduleAutoPackBackfill\(\);/);
   assert.match(app, /packBackfillSaved\(\)\?\.done/, "a finished run is remembered and does not repeat on its own");
-  assert.match(app, /document\.hidden \|\| Date\.now\(\) - packBackfill\.lastInputAt < 2500 \|\| metadataSync/);
+  assert.match(app, /document\.hidden \|\| \(auto && Date\.now\(\) - packBackfill\.lastInputAt < 2500\) \|\| \(auto && metadataSync\)/);
   assert.match(source, /beforeEach/);
 });
 
@@ -48,7 +48,7 @@ test("artwork storage settings: format and stored size reach the backend and the
   assert.match(app, /setArtworkMaxEdge\?\.\(prefs\.artworkMaxEdge\)/);
   assert.match(settings, /"artworkFormat", \["both\|Images and packs", "images\|Images only", "packs\|Packs only"\]/);
   assert.match(settings, /"artworkMaxEdge", \["500\|Standard \(500 px\)"/);
-  assert.match(source, /if \(artworkFormat !== "packs" \|\| stem === "\.thumbnail"\) await plugin\.writeNestedBinaryFile/);
+  assert.match(source, /if \(\(artworkFormat !== "packs" && !\(seriesPackOnly && item\.category === "series"\)\) \|\| stem === "\.thumbnail"\) await plugin\.writeNestedBinaryFile/);
   assert.match(source, /plugin\.packAppend && artworkFormat !== "images"/);
 });
 
@@ -59,5 +59,5 @@ test("the artwork folder check is read-only and reachable from Settings → Stor
   assert.match(check, /plugin\.listFiles/);
   assert.doesNotMatch(check, /deleteFile|writeNested|writeFile|packAppend|packMigrate|renameFolderFile/);
   const settings = fs.readFileSync(path.join(__dirname, "..", "frontend", "pages", "settings.js"), "utf8");
-  assert.match(settings, /action\("art-folder-scan"/);
+  assert.match(settings, /button\("art-folder-scan"/);
 });
