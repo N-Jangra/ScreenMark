@@ -8,7 +8,7 @@ const http = require("http");
 const WebSocket = require("ws");
 const PKG = "com.cuemark.screenmark.test";
 const APP = "screenmark";
-const DEFAULT_ROUTES = ["series", "movies", "series-favorites", "movie-favorites", "series-watchlist", "movie-watchlist", "discover", "statistics", "whats-new", "help", "add", "profile", "profile-cover", "achievements", "setup", "sync", "settings/appearance", "settings/animations", "settings/tracking", "settings/backups", "settings/metadata", "settings/metadata-sync", "settings/memory", "settings/storage", "settings/info", "settings/device", "settings/device-benchmark", "settings/export", "settings/history", "settings/import", "settings/logcat", "settings/metadata-sources", "settings/nav-icons", "settings/splash-style", "settings/sync", "details?id=__FIRST__"];
+const DEFAULT_ROUTES = ["series", "movies", "series-favorites", "movie-favorites", "series-watchlist", "movie-watchlist", "discover", "statistics", "help", "add", "profile", "profile-cover", "achievements", "setup", "sync", "settings/appearance", "settings/animations", "settings/tracking", "settings/backups", "settings/metadata", "settings/metadata-sync", "settings/memory", "settings/storage", "settings/info", "settings/device", "settings/device-benchmark", "settings/export", "settings/history", "settings/import", "settings/logcat", "settings/metadata-sources", "settings/nav-icons", "settings/splash-style", "settings/sync", "details?id=__FIRST__"];
 const arg = (name, fallback) => { const index = process.argv.indexOf("--" + name); return index > 0 ? process.argv[index + 1] : fallback; };
 const requested = arg("routes") ? arg("routes").split(",") : DEFAULT_ROUTES;
 const WAIT = Number(arg("wait", 4000));

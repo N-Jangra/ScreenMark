@@ -64,7 +64,7 @@ test("native legacy migration returns only records verified against pack and ind
   assert.match(native, /Migrated pack record failed verification: " \+ expected\.getString\("key"\)\)/);
   assert.match(native, /readOptionalDocumentBounded\(image, PACK_MAX_MIGRATION_IMAGE_BYTES\)/);
   assert.match(native, /PACK_MAX_MIGRATION_IMAGE_BYTES = 16 \* 1024 \* 1024/);
-  assert.match(native, /PACK_MAX_MIGRATION_BATCH_BYTES = 4 \* 1024 \* 1024/);
+  assert.match(native, /PACK_MAX_MIGRATION_BATCH_BYTES = 8 \* 1024 \* 1024/);
   assert.match(native, /batchBytes \+ bytes\.length > PACK_MAX_MIGRATION_BATCH_BYTES/);
   assert.match(native, /appendAndVerifyMigrationBatch\(tree, path, directory, additions, verifiedRecords\)/);
   assert.match(native, /private byte\[\] readOptionalDocumentBounded\(Uri uri, int maxBytes\)[\s\S]*?buffer\.size\(\) \+ count > maxBytes/);
@@ -94,7 +94,7 @@ test("ScreenMark device spike exercises production SPK1 pack APIs and validates 
 test("ScreenMark Storage does not expose image-cache count caps", () => {
   const settings = fs.readFileSync("frontend/pages/settings.js", "utf8");
   assert.doesNotMatch(settings, /<h2>Image cache limit<\/h2>/);
-  assert.match(settings, /Artwork is kept in IndexedDB for offline use/);
+  assert.match(settings, /Artwork is cached on this device so titles look right offline/);
 });
 
 test("SPK1 index rebuild keeps complete records before a truncated tail", () => {

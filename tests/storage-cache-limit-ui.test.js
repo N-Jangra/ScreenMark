@@ -8,7 +8,7 @@ const read = file => fs.readFileSync(path.join(__dirname, "..", file), "utf8");
 
 test("image cache policy explains offline retention and persisted-only cleanup", () => {
   const page = read("frontend/pages/settings.js");
-  assert.match(page, /<h2>Image cache<\/h2><p class="storage-muted">Artwork is kept in IndexedDB for offline use/);
+  assert.match(page, /<h2>Image cache<\/h2><p class="storage-muted">Artwork is cached on this device so titles look right offline/);
   assert.doesNotMatch(page, /data-image-cache-limit/);
 });
 

@@ -111,3 +111,7 @@ Discover keeps each provider's result separate. A saved title is identified by c
 - **Detail pages:** swiping to change tab only works from the tab bar or the content below it.
 - **Storage (`#settings/storage`):** Storage health follows Storage breakdown; the Image cache note describes folder and no-folder behaviour; Artwork storage options have icons in their picker.
 - **Profile cover and photo picker:** picking a title re-reads its saved artwork (IndexedDB, then the storage folder and its packs) before listing pictures.
+
+## Thumbnails, covers and profile updates (0.2.5)
+
+Profile ⋯ → Refresh thumbnails opens the Thumbnails page (Start, Pause, Resume, Stop). Changing a title's poster in Details updates every list at once, and "Use automatic cover" restores the source poster. The Add title bar sits at the bottom of the page, and Edit profile no longer overflows with long titles.

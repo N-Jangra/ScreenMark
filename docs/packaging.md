@@ -59,7 +59,7 @@ Other forms:
 
 ```bash
 python3 compile_apk.py --debug            # debug APK, no keystore needed
-python3 compile_apk.py --version 0.2.4    # set the version name before building
+python3 compile_apk.py --version 0.2.5    # set the version name before building
 python3 compile_apk.py --rust             # always rebuild the Rust library first
 python3 compile_apk.py --skip-rust        # never rebuild Rust; package the existing .so
 ```

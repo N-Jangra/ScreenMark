@@ -24,7 +24,7 @@ test("selected-folder artwork files have MIME suffixes and remain hidden by .nom
   const helperStart = source.indexOf("  function artworkExtension(mimeType)");
   const helperEnd = source.indexOf("\n  function readFolderImageHashes", helperStart);
   assert.ok(helperStart >= 0 && helperEnd > helperStart);
-  const helpers = new Function(`${source.slice(helperStart, helperEnd)}; return { artworkExtension, isArtworkFileName, isThumbnailFileName, relinkExistingArtwork, hasCompleteArtworkRefs };`)();
+  const helpers = new Function(`${source.slice(helperStart, helperEnd)}; return { artworkExtension, isArtworkFileName, isThumbnailFileName, artworkStem, relinkExistingArtwork, hasCompleteArtworkRefs };`)();
   assert.equal(helpers.artworkExtension("image/webp"), "webp");
   assert.equal(helpers.artworkExtension("image/jpeg; charset=binary"), "jpg");
   assert.equal(helpers.isArtworkFileName(".thumbnail.webp"), true);
@@ -32,16 +32,16 @@ test("selected-folder artwork files have MIME suffixes and remain hidden by .nom
   assert.equal(helpers.isThumbnailFileName(".thumbnail.webp"), true);
   const links = helpers.relinkExistingArtwork([
     { paths: [["image"]] },
-    { paths: [["cachedDetails", "sections", "0", "items", "0", "image"]] },
-    { paths: [["cachedDetails", "sections", "0", "items", "1", "image"]] }
+    { paths: [["cachedDetails", "sections", "0", "items", "0", "image"]], source: "https://x.test/a.jpg" },
+    { paths: [["cachedDetails", "sections", "0", "items", "1", "image"]], source: "https://x.test/b.jpg" }
   ], [
     { name: ".thumbnail.jpg", uri: "poster" },
-    { name: ".image-1.webp", uri: "gallery" },
-    { name: ".image-2.png" }
+    { name: `${helpers.artworkStem({ paths: [[]], source: "https://x.test/a.jpg" })}.webp`, uri: "gallery" },
+    { name: `${helpers.artworkStem({ paths: [[]], source: "https://x.test/b.jpg" })}.png` }
   ]);
   assert.deepEqual(links, [
     { paths: [["image"]], fileName: ".thumbnail.jpg", mimeType: "image/jpeg" },
-    { paths: [["cachedDetails", "sections", "0", "items", "0", "image"]], fileName: ".image-1.webp", mimeType: "image/webp" }
+    { paths: [["cachedDetails", "sections", "0", "items", "0", "image"]], fileName: `${helpers.artworkStem({ paths: [[]], source: "https://x.test/a.jpg" })}.webp`, mimeType: "image/webp" }
   ], "only existing hidden files are attached to their stable title paths");
   assert.equal(helpers.hasCompleteArtworkRefs([], [{ paths: [["image"]] }]), false, "an empty cached ref list cannot certify existing artwork files");
   assert.equal(helpers.hasCompleteArtworkRefs(links, [
@@ -79,19 +79,19 @@ test("folder sync repairs image-only title folders by reusing stable artwork nam
   assert.match(source, /for \(const image of folderImageRefs\)/, "a partial title index must fall back to all artwork files available in the folder");
 });
 
-test("pack migration reads reused legacy image bytes before appending verified pack records", () => {
-  const start = source.indexOf("if (imageWritten && !localOnlyArtwork && plugin.packAppend");
+test("a folder save leaves existing legacy pictures to the pack builder and appends only new pack records", () => {
+  const start = source.indexOf("if (imageWritten && (!localOnlyArtwork || (seriesPackOnly && item.category === \"series\")) && plugin.packAppend");
   const end = source.indexOf("// Local-only repair has no authority", start);
   assert.ok(start >= 0 && end > start);
   const packWrite = source.slice(start, end);
-  assert.match(packWrite, /if \(!base64Content && destinationItem\) \{[\s\S]*?existingFiles\.find\(row => row\.name === ref\.fileName && row\.uri\)[\s\S]*?plugin\.readBinaryFile\(\{ uri: existingFile\.uri, maxBytes: 16 \* 1024 \* 1024 \}\)/);
-  assert.match(packWrite, /if \(entries\.length\) \{\s*await plugin\.packAppend/);
+  assert.doesNotMatch(packWrite, /readBinaryFile\(\{ uri: existingFile\.uri/, "a save does not re-read pictures already in the folder to fill a pack; the pack builder does that");
+  assert.match(packWrite, /if \(entries\.length\) \{\s*await packWriter\(\(\) => plugin\.packAppend/);
   assert.match(source, /const image = await plugin\.readBinaryFile\(\{ uri: sourceFile\.uri, maxBytes: 16 \* 1024 \* 1024 \}\)/, "legacy source reads are bounded before their bytes are copied to the destination and pack");
 });
 
 test("newly cached artwork is mirrored per title without pruning other selected-folder titles", () => {
   assert.match(source, /if \(cached && typeof activeFolderUri !== "undefined" && activeFolderUri\) syncFolderArtwork\(item\)\.catch\(/g);
-  assert.match(source, /async function syncFolderTree\(payload, uri, \{ preserveUnlisted = false, localOnlyArtwork = false, targetItemOnly = false, onProgress \} = \{\}\)/);
+  assert.match(source, /async function syncFolderTree\(payload, uri, \{ preserveUnlisted = false, localOnlyArtwork = false, targetItemOnly = false, seriesPackOnly = false, onProgress \} = \{\}\)/);
   assert.match(source, /syncFolderTree\(\{ items: \[item\], history: \[\], preferences: \{\} \}, uri, \{ preserveUnlisted: true, targetItemOnly: true \}\)/);
   assert.match(source, /const candidatesAreComplete = Boolean\(item\.cachedDetails && !item\.cachedDetails\.compact\) && imageStorage === "all";\s*if \(!localOnlyArtwork && candidatesAreComplete && candidates\.length && imageWritten && !imageDeferred\) \{\s*for \(const oldFile of existingFiles\)/, "incomplete or local-only artwork passes must preserve existing folder files");
   assert.match(source, /if \(plugin\.deleteFile && !preserveUnlisted\)/);

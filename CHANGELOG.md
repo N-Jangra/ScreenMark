@@ -2,6 +2,30 @@
 
 All notable changes are recorded here. The project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [0.2.5] — 2026-12-04
+
+### Added
+
+- Profile ⋯ → Refresh thumbnails opens a Thumbnails page. It starts idle with a Start button; Pause, Resume and Stop control a run. Four progress bars (Posters, Episode stills, Saved to folder, Series art packs) and an Activity log show what is happening.
+- The Thumbnails job downloads every missing list poster, caches every episode still of every show, saves each series' pictures to its folder as one art pack with a `.thumbnail` file, and builds the packs with the Artwork page's pack builder. Movies get a thumbnail file and never a pack.
+- After a CSV / JSON import the same job starts once the new titles' details have downloaded. A pending marker in the database makes it start again after a restart until a run finishes.
+- A poster found only in the folder is now used for the list thumbnail.
+
+### Changed
+
+- Artwork file names come from a hash of the picture's source URL (`.image-<hash>`), not its list position, so refreshing an episode list no longer shifts them. Existing `.image-N` files are kept and keep working through the saved index; nothing is renamed or deleted.
+- Every art pack append / migrate goes through one writer queue, one at a time.
+- New list posters are saved at 342 px. The code that asked image hosts for smaller poster versions was removed.
+- Opening a saved title no longer downloads its details again; Refresh, pull-to-refresh or the scheduled sync does.
+- Profile: more space between sections and shelves, a larger Add manually button with room below it, and poster titles that no longer touch the progress bar.
+- Metadata Sync → Refresh status and the Thumbnails page use the same full-width top bar as Achievements.
+
+### Fixed
+
+- Changing a title's poster in Details now updates its thumbnail on Shows, Movies, watchlist, In progress and Profile without a restart. "Use automatic cover" restores the source's own poster everywhere.
+- Edit profile: a long title in the picker no longer makes the page wider than the screen.
+- Add title: the Cancel / Save title bar stays at the bottom of the page and no longer covers the last fields.
+
 ## [0.2.4] — 2026-12-03
 
 ### Added
