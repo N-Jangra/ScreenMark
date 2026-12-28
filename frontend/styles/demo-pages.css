@@ -3,7 +3,7 @@
 
 /* ── tokens (dark OLED default, daylight under data-theme="light") ───────── */
 body {
-  --d-font: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --d-font: var(--font-family, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
   --d-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
   --d-bg: #090A0F; --d-surface: #11131C; --d-elev: #171A26;
   --d-glass: rgba(11,13,20,.88); --d-pill: rgba(255,255,255,.06);
@@ -677,7 +677,7 @@ body[data-page="discover"] .discover-catalog-artwork { position: relative; width
 body[data-page="discover"] .discover-catalog-artwork .discover-catalog-poster { width: 100%; height: 100%; }
 body[data-page="discover"] .discover-catalog-artwork .discover-catalog-add { position: absolute; z-index: 3; top: 8px; right: 8px; display: grid; place-items: center; width: 27px; min-width: 27px; height: 27px; min-height: 27px; margin: 0; padding: 0; border: 2px solid var(--d-gold); border-radius: 5px; background: rgba(8,10,14,.82); color: var(--d-gold); box-shadow: 0 2px 8px rgba(0,0,0,.38); cursor: pointer; -webkit-tap-highlight-color: transparent; }
 body[data-page="discover"] .discover-catalog-artwork .discover-catalog-add span { display: block; margin-top: -2px; font: 700 21px/1 var(--d-font); }
-body[data-page="discover"] .discover-catalog-artwork .discover-catalog-add:active { transform: scale(.92); }
+
 body[data-page="discover"] .discover-catalog-artwork .discover-catalog-add.is-saved,
 body[data-page="discover"] .discover-catalog-artwork .discover-catalog-add:disabled { border-color: var(--d-gold); background: var(--d-gold); color: var(--d-gold-fg); opacity: 1; cursor: default; }
 body[data-page="discover"] .discover-catalog-artwork .discover-catalog-add.is-saved span { font-size: 17px; font-weight: 900; }
@@ -830,7 +830,7 @@ body[data-theme="light"] .profile-identity h2 { color: #fff; }
 .profile-options-dialog nav a { min-height: 54px; gap: 13px; padding: 0 12px; border: 1px solid transparent; border-radius: 14px; font-size: 14px; transition: background .16s ease,border-color .16s ease,transform .16s ease; }
 .profile-options-dialog nav a:last-child { border-bottom: 1px solid transparent; }
 .profile-options-dialog nav a:hover,.profile-options-dialog nav a:focus-visible { border-color: var(--d-line2); background: var(--d-elev); outline: none; }
-.profile-options-dialog nav a:active { transform: scale(.99); }
+
 .profile-options-dialog nav a svg { box-sizing: border-box; flex: none; width: 19px; height: 19px; padding: 0; border-radius: 0; background: transparent; color: var(--d-gold); }
 .profile-filter-dialog { border-radius: 24px 24px 16px 16px; box-shadow: 0 22px 70px #0009; }
 .profile-filter-dialog .choice-dialog-grabber { width: 38px; height: 4px; border-radius: 99px; background: var(--d-t2); opacity: .55; }
@@ -1061,7 +1061,7 @@ body[data-page="statistics"] .stats-overview > .analytics-page-heading > strong 
 /* Statistics overview: TV Time–style palette (black cards on charcoal, grey bars, white accents). */
 body[data-page="statistics"]:has(.stats-overview), body[data-page="statistics"]:has(.stats-overview) .app-shell { background: #000; }
 body[data-page="statistics"] .stats-overview { --d-surface: #101010; --d-elev: #1a1a1a; --d-line: #2e2e2e; --d-line2: #2e2e2e; --d-t1: #f7f7f7; --d-t2: #aaa; --d-t3: #8a8a8a; --d-shadow: none; }
-body[data-page="statistics"] .stats-overview .stats-media-tabs { border: 0; border-bottom: 1px solid #454545; border-radius: 0; background: #101010; height: 54px; margin: 0 -22px; }
+body[data-page="statistics"] .stats-overview .stats-media-tabs { border: 0; border-bottom: 1px solid #454545; border-radius: 0; background: #101010; height: 54px; margin: 0 calc(var(--gutter, 16px) * -1); }
 body[data-page="statistics"] .stats-time-summary { display: grid; grid-template-columns: minmax(0,1fr); gap: 10px; padding: 10px 0; }
 body[data-page="statistics"] .stats-time-summary .stats-reference-card { padding: 14px; }
 body[data-page="statistics"] .stats-time-summary .stats-reference-number h2 { margin-bottom: 14px; font-size: 14px; }
@@ -1087,7 +1087,7 @@ body[data-page="statistics"] .stats-subpage { --d-surface: #101010; --d-elev: #1
   --surface: #101010; --surface-2: #1a1a1a; --line: rgba(255,255,255,.12); --muted: #a1a1aa; --legacy-text: #f8fafc; padding: 0; }
 body[data-page="statistics"] .stats-subpage > .analytics-page-heading > strong { display: none; }
 body[data-page="statistics"] .stats-subpage > .analytics-page-heading .detail-back { color: var(--accent-text,var(--accent)); }
-body[data-page="statistics"] .stats-subpage .stats-media-tabs { margin: 0 -22px; border: 0; border-bottom: 1px solid #454545; border-radius: 0; background: #101010; height: 54px; position: static; }
+body[data-page="statistics"] .stats-subpage .stats-media-tabs { margin: 0 calc(var(--gutter, 16px) * -1); border: 0; border-bottom: 1px solid #454545; border-radius: 0; background: #101010; height: 54px; position: static; }
 body[data-page="statistics"] .stats-subpage .stats-media-tabs button { color: #aaa; font-size: 15px; letter-spacing: .06em; }
 body[data-page="statistics"] .stats-subpage .stats-media-tabs button.active { color: var(--accent-text,var(--accent)); }
 body[data-page="statistics"] .stats-subpage .stats-media-tabs button.active::after { height: 4px; background: var(--accent); }
@@ -1375,7 +1375,7 @@ body[data-page="settings"] .source-options-page .source-actions-card .storage-ac
 body[data-page="settings"] .settings-detail-page .setting-row-control:has(.metadata-sync-action-button) { min-width: 88px; }
 body[data-page="settings"] .settings-detail-page .metadata-sync-action-button { display: inline-flex; align-items: center; justify-content: center; min-width: 82px; min-height: 38px; padding: 0 13px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); color: var(--accent-text,var(--accent)); font-size: .78rem; font-weight: 750; line-height: 1; white-space: nowrap; box-shadow: none; }
 body[data-page="settings"] .settings-detail-page .metadata-sync-action-button:hover { border-color: color-mix(in srgb,var(--accent) 38%,var(--line)); background: color-mix(in srgb,var(--accent) 8%,var(--surface-2)); }
-body[data-page="settings"] .settings-detail-page .metadata-sync-action-button:active { transform: scale(.97); }
+
 /* Custom source form: reserve clear space for its two-row action footer above navigation. */
 /* Let the Add header bleed through the page gutter like settings subpage headers. */
 body[data-page="add"] .add-entry-page > .add-entry-heading { width: calc(100% + var(--gutter,16px) * 2); max-width: none; min-height: 64px; margin: calc(-16px - env(safe-area-inset-top)) calc(var(--gutter,16px) * -1) 0; padding: calc(8px + env(safe-area-inset-top)) var(--gutter,16px) 8px; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); gap: 0; }
@@ -1805,7 +1805,7 @@ body[data-discover-view="list"][data-page="discover"] .discover-catalog-add { po
 body[data-page="setup"] .app-shell { padding-bottom: 0 !important; }
 
 /* Profile options: compact bottom sheet, plain rows with hairline dividers */
-body .profile-options-dialog { width: 100%; max-width: 520px; max-height: none; padding: 0 0 calc(10px + env(safe-area-inset-bottom)); border: 0; border-radius: 16px 16px 0 0; overflow: hidden; }
+body .profile-options-dialog { width: 100%; max-width: 520px; max-height: 85dvh; padding: 0 0 calc(10px + env(safe-area-inset-bottom)); border: 0; border-radius: 16px 16px 0 0; overflow-x: hidden; overflow-y: auto; }
 body .profile-options-dialog::before, body .profile-options-dialog > header { display: none; }
 body .profile-options-dialog nav { gap: 0; padding: 0; }
 body .profile-options-dialog nav a { min-height: 54px; padding: 0 20px; gap: 16px; border: 0; border-bottom: 1px solid var(--d-line2); border-radius: 0; font-size: 15px; font-weight: 600; }
@@ -1899,7 +1899,7 @@ body[data-progress-style="spring"] .profile-collection-grid .demo-poster-progres
 html:has(body:is([data-page="series"],[data-page="movies"])) { scroll-behavior: auto !important; }
 body:is([data-page="series"],[data-page="movies"]) #page-content,
 body:is([data-page="series"],[data-page="movies"]) .profile-collection-grid { -webkit-overflow-scrolling: touch; scroll-behavior: auto !important; }
-body:is([data-page="series"],[data-page="movies"]) #page-content.page-route-enter { animation: none !important; }
+body:is([data-page="series"],[data-page="movies"]) #page-content.page-route-enter { animation-name: sp-fade !important; }
 body:is([data-page="series"],[data-page="movies"],[data-page="series-favorites"],[data-page="movie-favorites"]) .profile-collection-grid .demo-poster-progress i { transition: none !important; }
 body:is([data-page="series"],[data-page="movies"]) .profile-collection-grid .profile-poster:not(.is-loaded)::before { animation: none !important; }
 body[data-shimmer="false"] .profile-collection-grid .profile-poster:not(.is-loaded)::before { animation: none; }
@@ -2001,7 +2001,7 @@ body[data-page="settings"] .memory-mode-icon svg { width:16px; height:16px; }
 body[data-page="settings"] .memory-mode-heading strong { min-width:0; font-size:.8rem; line-height:1.2; }
 body[data-page="settings"] .memory-mode-current { margin-left:auto; color:var(--accent-text,var(--accent)); font-size:.59rem; font-weight:750; letter-spacing:.04em; text-transform:uppercase; }
 body[data-page="settings"] .memory-mode-card p { margin:0; color:var(--muted); font-size:.7rem; line-height:1.45; }
-body[data-theme="light"] [data-page="settings"] .memory-settings-intro,body[data-theme="light"] [data-page="settings"] .memory-setting-card,body[data-theme="light"] [data-page="settings"] .memory-mode-card { color:#171923; }
+body[data-theme="light"][data-page="settings"] .memory-settings-intro,body[data-theme="light"][data-page="settings"] .memory-setting-card,body[data-theme="light"][data-page="settings"] .memory-mode-card { color:#171923; }
 @media(max-width:390px) {
   body[data-page="settings"] .memory-settings-intro,body[data-page="settings"] .memory-setting-card { padding:13px; }
   body[data-page="settings"] .memory-profile-grid { gap:7px; }
@@ -2040,7 +2040,7 @@ html body .profile-reorder-count { width:26px; height:26px; border-radius:50%; b
 html body .profile-reorder-row strong { font-size:15px; font-weight:650; }
 html body .profile-reorder-arrows { gap:8px; }
 html body .profile-reorder-arrows button { width:38px; height:38px; border:1px solid var(--d-line2); border-radius:12px; background:var(--d-elev); color:var(--d-t1); transition:transform .12s ease,background .12s ease; }
-html body .profile-reorder-arrows button:active:not(:disabled) { transform:scale(.92); background:color-mix(in srgb,var(--d-gold) 20%,var(--d-elev)); }
+html body .profile-reorder-arrows button:active:not(:disabled) {  background:color-mix(in srgb,var(--d-gold) 20%,var(--d-elev)); }
 html body .profile-reorder-arrows button:disabled { opacity:.28; }
 
 /* Titles already in the library cannot be picked */
@@ -2064,3 +2064,12 @@ html body .profile-reorder-arrows button:disabled { opacity:.28; }
 .profile-identity { padding-bottom: 6px; }
 .profile-identity .profile-add-manual { min-height: 40px; margin: 0 0 12px auto; padding: 0 16px; font-size: 14px; }
 .profile-poster-title { bottom: 8px; padding: 22px 8px 9px; }
+
+/* Small controls keep their drawn size but get a larger tap area. */
+body .demo-cinema-page .progress-console .pc-step-group button,.log-filter-chip button,.ios-number button,.watchlist-caught-up{position:relative}
+body .demo-cinema-page .progress-console .pc-step-group button::after{content:"";position:absolute;inset:-10px -2px}
+.log-filter-chip button::after{content:"";position:absolute;inset:-9px}
+.ios-number button::after{content:"";position:absolute;inset:-6px}
+.watchlist-caught-up::after{content:"";position:absolute;inset:-8px}
+.watchlist-card.is-poster-view .watchlist-check::after{content:"";position:absolute;inset:-8px}
+body[data-page="discover"] .discover-catalog-artwork .discover-catalog-add::after{content:"";position:absolute;inset:-8px}

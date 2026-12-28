@@ -1,0 +1,32 @@
+/* Loading placeholders. The class names contain "skeleton", so the Animations settings and low-end guards in motion.css apply. */
+.app-skeleton{--sk:color-mix(in srgb,currentColor 9%,transparent);display:grid;gap:12px;padding:12px 10px}
+.app-skeleton i{display:block;border-radius:8px;background:var(--sk)}
+.app-skeleton-block{animation:app-skeleton-pulse 1.3s ease-in-out infinite}
+.app-skeleton-grid,.app-skeleton-tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.app-skeleton .is-poster{aspect-ratio:2/3}
+.app-skeleton .is-tile{height:68px;border-radius:12px}
+.app-skeleton .is-hero{height:150px;border-radius:14px}
+.app-skeleton .is-title{width:42%;height:16px}
+.app-skeleton .is-line{height:11px}
+.app-skeleton .is-short{width:58%}
+.app-skeleton-rows,.app-skeleton-section{display:grid;gap:10px}
+.app-skeleton-row{display:grid;grid-template-columns:54px minmax(0,1fr);gap:12px;align-items:center}
+.app-skeleton-row>span{display:grid;gap:8px}
+.app-skeleton .is-thumb{width:54px;height:72px}
+.app-skeleton-section{padding:12px 0}
+@media(min-width:768px){.app-skeleton-grid{grid-template-columns:repeat(6,minmax(0,1fr))}}
+/* Artwork that has not arrived yet (app.js marks each image once it loads or fails). */
+#page-content img[loading=lazy]:not([data-loaded]){background-color:color-mix(in srgb,currentColor 8%,transparent)}
+@keyframes app-skeleton-pulse{50%{opacity:.45}}
+
+/* Check for updates (rows and top bar come from the settings styles) */
+.update-root{display:contents}
+.update-notes{padding:4px 16px 12px;font-size:.88rem;line-height:1.55;overflow-wrap:anywhere}
+.update-notes h3{margin:14px 0 4px;font-size:.92rem}
+.update-notes li{margin-left:16px}
+.update-notes p{margin:8px 0}
+body .updates-page .manage-intro{margin:0;padding:0 16px;font-size:.8rem;line-height:1.5;opacity:.65}
+body .updates-page a.button{text-decoration:none;text-shadow:none}
+
+/* Posters built ahead but off screen cost no layout or paint. */
+[data-virtual-grid] > * { content-visibility: auto; contain-intrinsic-size: auto 200px; }

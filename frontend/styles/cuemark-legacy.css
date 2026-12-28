@@ -118,7 +118,7 @@ body[data-theme="light"] .app-shell { background: #f8fafc; }
 .button.primary {
   background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 78%, white));
   box-shadow: 0 6px 16px color-mix(in srgb, var(--accent) 22%, transparent);
-  color: #fff;
+  color:var(--accent-foreground,#fff);
 }
 .button.secondary { border: 1px solid var(--line); background: var(--surface-2); color: var(--legacy-text); }
 body[data-theme="light"] .button.secondary { color: #343943; }

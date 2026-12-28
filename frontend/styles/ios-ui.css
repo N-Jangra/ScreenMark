@@ -79,8 +79,8 @@ body[data-theme=dark] .add-metadata-search .button{background:#3f3f46}
 .add-entry-field input:focus,.add-entry-field textarea:focus,.add-entry-field select:focus{outline:2px solid var(--accent);outline-offset:0}
 .entry-status-options{display:flex;flex-wrap:wrap;gap:6px}
 .entry-status-option{padding:7px 13px;border:1px solid var(--ios-card-border);border-radius:99px;background:var(--surface-2);color:var(--muted);font-size:.74rem;font-weight:600;cursor:pointer;transition:transform .15s}
-.entry-status-option:active{transform:scale(.95)}
-.entry-status-option.active{border-color:transparent;background:var(--accent);color:#fff;box-shadow:0 4px 12px -3px color-mix(in srgb,var(--accent) 55%,transparent)}
+
+.entry-status-option.active{border-color:transparent;background:var(--accent);color:var(--accent-foreground,#fff);box-shadow:0 4px 12px -3px color-mix(in srgb,var(--accent) 55%,transparent)}
 .add-entry-footer{position:sticky;bottom:0;display:flex;gap:10px;margin:0 calc(var(--gutter) * -1);padding:12px var(--gutter) calc(12px + env(safe-area-inset-bottom));border-top:1px solid var(--ios-card-border);background:color-mix(in srgb,var(--surface) 90%,transparent);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px)}
 .add-entry-footer .button{flex:1;min-height:44px;border-radius:16px;font-size:.8rem}
 .add-entry-footer .button.primary{background:var(--accent);box-shadow:0 6px 16px -4px color-mix(in srgb,var(--accent) 55%,transparent)}
@@ -93,8 +93,8 @@ body[data-theme=dark] .add-metadata-search .button{background:#3f3f46}
 .ios-pill{position:relative;cursor:pointer}
 .ios-pill input{position:absolute;opacity:0;pointer-events:none}
 .ios-pill span{display:inline-block;padding:7px 13px;border:1px solid var(--ios-card-border);border-radius:99px;background:var(--surface-2);color:var(--muted);font-size:.74rem;font-weight:600;transition:transform .15s,background .15s}
-.ios-pill:active span{transform:scale(.95)}
-.ios-pill input:checked+span{border-color:transparent;background:var(--accent);color:#fff;box-shadow:0 4px 12px -3px color-mix(in srgb,var(--accent) 55%,transparent)}
+
+.ios-pill input:checked+span{border-color:transparent;background:var(--accent);color:var(--accent-foreground,#fff);box-shadow:0 4px 12px -3px color-mix(in srgb,var(--accent) 55%,transparent)}
 .ios-pill input:focus-visible+span{outline:2px solid var(--accent);outline-offset:2px}
 .ios-pills.segmented{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:4px;padding:4px;border-radius:14px;background:var(--surface-2)}
 .ios-pills.segmented .ios-pill span{display:block;padding:6px 4px;border:0;border-radius:10px;background:transparent;text-align:center;box-shadow:none}
@@ -124,12 +124,12 @@ body[data-theme=dark] .ios-status-badge{background:#064e3b!important;color:#6ee7
 .ios-buy-copy p span,.ios-buy-copy small{color:var(--muted);font-weight:400}
 .ios-buy-copy small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.68rem}
 .ios-buy strong{font-size:.9rem;font-weight:800}
-.ios-buy .button{flex:none;min-height:36px;padding:8px 13px;border-radius:12px;font-size:.74rem;background:var(--accent);color:#fff}
+.ios-buy .button{flex:none;min-height:36px;padding:8px 13px;border-radius:12px;font-size:.74rem;background:var(--accent);color:var(--accent-foreground,#fff)}
 
 .ios-stepper{display:flex;gap:6px}
 .ios-stepper button{height:32px;min-width:32px;padding:0 10px;border:0;border-radius:12px;background:var(--surface-2);color:var(--muted);font-size:.74rem;font-weight:700;cursor:pointer}
 .ios-stepper button.accent{background:var(--accent-soft);color:var(--accent-text,var(--accent))}
-.ios-stepper button:active{transform:scale(.95)}
+
 .detail-progress-card>small{display:block;margin-top:6px;font-size:.68rem;color:var(--muted)}
 .detail-tracking-section textarea{width:100%;padding:10px 12px;border:0;border-radius:14px;background:var(--surface-2);color:inherit;font-size:.76rem;resize:none}
 .detail-tracking-section textarea:focus{outline:2px solid color-mix(in srgb,var(--accent) 50%,transparent)}
@@ -174,8 +174,8 @@ body .app-shell,body[data-page] .app-shell{padding-right:var(--gutter);padding-l
 
 /* Button-based pills (replace radio pills) */
 button.ios-pill{flex:none;display:inline-flex;align-items:center;gap:6px;padding:7px 13px;border:1px solid var(--ios-card-border);border-radius:99px;background:var(--surface-2);color:var(--muted);font-size:.74rem;font-weight:600;cursor:pointer;transition:transform .15s,background .15s}
-button.ios-pill:active{transform:scale(.95)}
-button.ios-pill.active{border-color:transparent;background:var(--accent);color:#fff;box-shadow:0 4px 12px -3px color-mix(in srgb,var(--accent) 55%,transparent)}
+
+button.ios-pill.active{border-color:transparent;background:var(--accent);color:var(--accent-foreground,#fff);box-shadow:0 4px 12px -3px color-mix(in srgb,var(--accent) 55%,transparent)}
 button.ios-pill em{padding:0 6px;border-radius:99px;background:#00000014;font-style:normal;font-size:.66rem}
 button.ios-pill.active em{background:#ffffff30}
 .ios-pills.segmented button.ios-pill{justify-content:center;border:0;border-radius:10px;background:transparent;box-shadow:none;padding:6px 4px}
@@ -203,7 +203,7 @@ dialog.ios-action-sheet::backdrop{background:#00000066;backdrop-filter:blur(2px)
 /* Add page metadata search colours */
 .add-metadata-search input{border:1px solid var(--ios-card-border);background:var(--surface-2);color:var(--text,inherit)}
 .add-metadata-search input::placeholder{color:var(--muted)}
-.add-metadata-search .button,body[data-theme=dark] .add-metadata-search .button{background:var(--accent);color:#fff;box-shadow:0 4px 12px -3px color-mix(in srgb,var(--accent) 55%,transparent)}
+.add-metadata-search .button,body[data-theme=dark] .add-metadata-search .button{background:var(--accent);color:var(--accent-foreground,#fff);box-shadow:0 4px 12px -3px color-mix(in srgb,var(--accent) 55%,transparent)}
 
 /* =====================================================================
    MULTI-SCREEN: phone (<768) · tablet (768-1079) · desktop (≥1080)
@@ -269,7 +269,7 @@ body[data-theme=dark] .icon-picker-carousel-wrap::after{--bg-fade:#000}
 .icon-picker-option svg{width:22px;height:22px}
 .icon-picker-option img{width:28px;height:28px;object-fit:contain}
 .icon-picker-option:hover{border-color:var(--accent);color:var(--text,inherit)}
-.icon-picker-option:active{transform:scale(.92)}
+
 .icon-picker-option.active{border-color:var(--accent);background:var(--accent-soft);color:var(--accent-text,var(--accent));box-shadow:0 4px 12px -4px color-mix(in srgb,var(--accent) 50%,transparent)}
 .icon-picker-carousel-spacer{width:1px;flex:0 0 auto}
 
@@ -331,7 +331,7 @@ body[data-theme=dark] .detail-age-badge{background:#422006;color:#fcd34d}
 .storage-action-copy strong{font-size:.86rem;font-weight:600}
 .storage-action-copy small{color:var(--muted);font-size:.72rem;line-height:1.4}
 .storage-action-chevron{color:var(--muted);font-size:1.3rem;text-align:right}
-.storage-action:active{transform:scale(.985)}
+
 .storage-danger-card{border-color:color-mix(in srgb,#ef4444 28%,var(--ios-card-border))!important;background:color-mix(in srgb,#ef4444 5%,var(--surface))!important}
 .storage-danger-card h2{color:#ef4444}
 .storage-danger-card>p{margin:0 0 6px;color:var(--muted);font-size:.74rem}
@@ -347,7 +347,7 @@ body[data-theme=dark] .detail-age-badge{background:#422006;color:#fcd34d}
 .metadata-source-row .source-row-actions button{width:34px;height:34px;border:0;border-radius:11px;background:var(--surface-2);color:var(--muted)}
 .metadata-source-filters{display:flex;gap:8px;margin:2px 0 14px}
 .metadata-source-filter{padding:8px 16px;border:1px solid var(--ios-card-border);border-radius:99px;background:var(--surface);color:var(--muted);font-size:.78rem;font-weight:600}
-.metadata-source-filter.active{border-color:transparent;background:var(--accent);color:#fff;box-shadow:0 4px 12px -3px color-mix(in srgb,var(--accent) 55%,transparent)}
+.metadata-source-filter.active{border-color:transparent;background:var(--accent);color:var(--accent-foreground,#fff);box-shadow:0 4px 12px -3px color-mix(in srgb,var(--accent) 55%,transparent)}
 
 /* Discover suggestions */
 
@@ -402,7 +402,7 @@ body[data-theme=dark] .detail-age-badge{background:#422006;color:#fcd34d}
 /* ---------- Timeline layout ---------- */
 
 /* Add page: search button like the other primary buttons */
-.add-metadata-search .button,.add-metadata-search .button.secondary{background:var(--accent)!important;color:#fff!important;border:0}
+.add-metadata-search .button,.add-metadata-search .button.secondary{background:var(--accent)!important;color:var(--accent-foreground,#fff)!important;border:0}
 
 /* Details rating: the star pops when set */
 @keyframes sp-star{0%{transform:scale(1)}45%{transform:scale(1.35)}100%{transform:scale(1)}}
@@ -421,7 +421,7 @@ a.custom-source-add svg{width:16px;height:16px}
 a.custom-source-row{color:inherit;text-decoration:none}
 .cs-page{display:grid;gap:14px;padding-bottom:110px}
 .cs-hero{display:grid;grid-template-columns:48px minmax(0,1fr);gap:14px;align-items:center;padding:16px;border:1px solid var(--ios-card-border);border-radius:22px;background:linear-gradient(135deg,color-mix(in srgb,var(--accent) 13%,var(--surface)),var(--surface))}
-.cs-hero-icon{display:grid;place-items:center;width:48px;height:48px;border-radius:16px;background:var(--accent);color:#fff;box-shadow:0 8px 18px -6px color-mix(in srgb,var(--accent) 60%,transparent)}
+.cs-hero-icon{display:grid;place-items:center;width:48px;height:48px;border-radius:16px;background:var(--accent);color:var(--accent-foreground,#fff);box-shadow:0 8px 18px -6px color-mix(in srgb,var(--accent) 60%,transparent)}
 .cs-hero-icon svg{width:22px;height:22px}
 .cs-hero h2{margin:0 0 3px;font-size:1rem}.cs-hero p{margin:0;color:var(--muted);font-size:.78rem;line-height:1.45}
 .cs-form{display:grid;gap:14px}
