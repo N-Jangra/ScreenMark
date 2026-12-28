@@ -5,7 +5,7 @@
   const bar = (label, done, total, detail) => `<div class="thumbs-row"><div class="thumbs-row-head"><strong>${label}</strong><span>${done} / ${total}</span></div><div class="thumbs-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct(done, total)}"><span style="width:${pct(done, total)}%"></span></div>${detail ? `<small>${detail}</small>` : ""}</div>`;
   window.SplitAppPages.thumbnails = context => {
     const esc = context.esc, job = context.thumbJob;
-    if (!job) return `<section class="sync-page thumbs-page"><p>Loading…</p></section>`;
+    if (!job) return `<section class="sync-page thumbs-page">${window.SplitAppSkeleton?.html("rows") || "<p>Loading…</p>"}</section>`;
     const title = { idle: "Ready", posters: "Refreshing posters", episodes: "Refreshing episode stills", folder: "Saving to the folder", packs: "Building series packs", done: "Finished", stopped: "Stopped", failed: "Failed" }[job.phase] || job.phase;
     const heading = `<header class="detail-page-heading analytics-page-heading"><a class="detail-back" href="#profile"><span aria-hidden="true">‹</span> Back</a><strong>Thumbnails</strong>${job.running
       ? `<button type="button" class="sync-refresh-action" data-thumbs-stop aria-label="Stop" title="Stop"><i data-lucide="square" aria-hidden="true"></i></button>`

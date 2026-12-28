@@ -140,7 +140,7 @@ test("detail tab switching rerenders the selected content while retaining scroll
   const start = app.indexOf('const tabButton = eventClosest(event, "[data-detail-tab]")');
   const end = app.indexOf("return;", start);
   const handler = app.slice(start, end);
-  assert.match(handler, /const scrollTop = window\.scrollY;\s*render\(\);/);
+  assert.match(handler, /const scrollTop = window\.scrollY;\s*if \(!updateDetailTab\(\)\) render\(\);/);
   assert.match(handler, /activeTab\?\.focus\(\{ preventScroll: true \}\)/);
   assert.match(handler, /window\.scrollTo\(0, scrollTop\)/);
 });

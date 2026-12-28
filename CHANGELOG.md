@@ -2,6 +2,42 @@
 
 All notable changes are recorded here. The project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [0.2.6] — 2026-12-29
+
+### Added
+
+- Settings → Lock & reminders: **App lock** asks for your fingerprint or screen lock when the app opens and after 30 seconds away. While it is on, screenshots are blank and the widget hides your list.
+- **Release reminders**: a notification at about 9 am on the day a saved title or episode comes out, when the source gave a full date.
+- **Home-screen widget** with a ring of your statuses, the next episode of each series in progress, and, at larger sizes, a chart of titles added in the last six months.
+- **Franchises**: a Franchise or series field on Add / Edit, a Franchises section on Profile with completed counts, and names from TMDB when details are fetched again.
+- Profile ⋯ → **Check for updates** reads the latest GitHub release and can download the APK and open Android's installer.
+- Settings → Appearance → **Bloom** (off by default).
+- Recently deleted: Select all, bulk restore and bulk delete.
+- Loading placeholders for pages that are waiting for data, and motion for tab switches and search results.
+- Tests that run the storage code against a fake folder and database, and `scripts/device-sweep.js` checks for blank pictures and unwanted picture downloads, with an `--offline` option.
+
+### Changed
+
+- One press effect for buttons, and each page transition runs once in the right direction.
+- Android phone backup is turned off (`allowBackup`), so system backup and device transfer no longer carry app data.
+- API keys and cookies are no longer written to the folder database or plain backups. On a new device, use a password-protected transfer or enter them again.
+- Password-protected transfers use a new format that older builds cannot open. Old files still open.
+- A stricter Content-Security-Policy.
+- Clear tracked data and Factory reset save a safety backup first.
+- The Rust data core was rebuilt.
+
+### Fixed
+
+- An uploaded cover could be lost after a restart.
+- The app could open empty while the library was still loading.
+- The daily folder backup was rarely written.
+- Pressing Back during an import's duplicate review hung the import.
+- Poster grids rebuilt every card on each update; Shows, Movies and favourites now scroll far more smoothly.
+- Search no longer redraws the page on every letter.
+- Text on white, maroon and navy accent colours is readable.
+- Bulk status changes now follow the same rules as changing a single title.
+- Version metadata is 0.2.6 (Android versionCode 225).
+
 ## [0.2.5] — 2026-12-04
 
 ### Added

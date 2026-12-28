@@ -226,7 +226,7 @@ button.detail-carousel-card { all: unset; box-sizing: border-box; display: grid;
 
 /* Settings → Metadata Sources → one source */
 .source-options-link { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; color: var(--muted); }
-.source-enable-card { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 18px; border-radius: 22px; background: var(--accent); color: #fff; font-size: 1.05rem; font-weight: 650; }
+.source-enable-card { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 18px; border-radius: 22px; background: var(--accent); color:var(--accent-foreground,#fff); font-size: 1.05rem; font-weight: 650; }
 .source-option { display: grid; gap: 6px; padding: 12px 4px; }
 .source-option small, .source-note { color: var(--muted); font-size: .78rem; line-height: 1.45; }
 .source-option input, .source-option textarea { width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: inherit; font: inherit; font-size: .84rem; }
@@ -293,7 +293,7 @@ body[data-theme=dark] .ep-pills span.is-rating { background: #422006; color: #fc
 .ep-hero .ep-nav-row { padding: 12px 0 0; }
 .ep-nav-button { padding: 11px 6px; border: 0; border-radius: 14px; background: var(--surface-2); color: var(--text, inherit); font-size: .78rem; font-weight: 700; cursor: pointer; }
 .ep-nav-button:disabled { opacity: .4; cursor: default; }
-.ep-center-check { background: var(--accent); color: #fff; }
+.ep-center-check { background: var(--accent); color:var(--accent-foreground,#fff); }
 .ep-center-check.is-watched { background: #16a34a; }
 
 .detail-trailer-search { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; align-items: center; padding: 14px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface-2); color: inherit; text-decoration: none; }
@@ -355,7 +355,7 @@ body[data-theme=dark] .detail-hero.ios-hero .ios-status-badge { background: #064
 .detail-image-counter:empty { visibility:hidden; }
 .detail-image-toolbar-actions { display:flex; align-items:center; gap:8px; }
 .detail-image-toolbar-actions button { position:static; display:grid; place-items:center; flex:none; width:42px; height:42px; padding:0; border:1px solid #ffffff28; border-radius:50%; background:#ffffff12; color:#fff; cursor:pointer; -webkit-backdrop-filter:blur(8px); backdrop-filter:blur(8px); }
-.detail-image-toolbar-actions button:active { transform:scale(.94); }
+
 .detail-image-toolbar-actions svg { width:19px; height:19px; stroke-width:2; }
 .detail-image-toolbar-actions .detail-image-modal-close { position:static; width:44px; height:44px; margin-left:3px; font-size:1rem; }
 .detail-image-modal-nav svg { width:19px; height:19px; stroke-width:2; }

@@ -211,3 +211,11 @@ The selection is copied when a run starts, so changing a control during a run do
 - Native plugin and listener: `android/app/src/main/java/com/cuemark/shared/RustDataCorePlugin.java`
 - Native cache: `rust-data-core/src/lib.rs` (build notes in `rust-data-core/README.md`)
 - Packaging: [packaging.md](packaging.md); storage details: [storage.md](storage.md); data shapes: [db-schema.md](db-schema.md)
+
+## Companion features (0.2.6)
+
+- `frontend/components/companion.js` builds the reminder list and the widget data from the library and sends both to the native `Companion` plugin, 2.5 seconds after a change and when the app is hidden. Unchanged data is not sent again.
+- `CompanionPlugin` schedules one WorkManager job per reminder (at most 60) and stores the widget data in the `companion` preferences.
+- `CompanionWidget` draws the whole card into one bitmap at the widget's current size, so ring, bars and chart need no extra layouts. The density is capped at 2.5 to stay within the widget memory limit.
+- `AppLock` uses `androidx.biometric`, locks again after 30 seconds in the background and marks the window secure.
+- The Java files under `com/cuemark/shared/` are copies in both apps; change both.

@@ -2,6 +2,8 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <!-- Only the app's own scripts may load. Inline handlers are still used by the pages, hence 'unsafe-inline'. -->
+  <meta http-equiv="Content-Security-Policy" content="script-src 'self' 'sha256-5VDU3rY8QTYrGOVIgy3DjRezaFYV5t1JIzcg11VQ8uI=' 'sha256-B8lFcNj6QAZAvf4nAT8csrnGDkyXOFx1WSk6VVooM4I=' file:; object-src 'none'; base-uri 'self'; form-action 'self'">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#08090c">
   <meta name="referrer" content="no-referrer">
@@ -30,6 +32,7 @@
   <link rel="stylesheet" href="styles/ui-polish.css">
   <link rel="stylesheet" href="styles/demo-pages.css">
   <link rel="stylesheet" href="styles/motion.css">
+  <link rel="stylesheet" href="styles/skeleton.css">
   <script>
     if (location.protocol === "file:") {
       document.write('<script src="../local-secrets.js"><\/script>');
@@ -47,8 +50,12 @@
   <script defer src="backend/features/discover.js"></script>
   <script defer src="backend/features/show-detail-controller.js"></script>
   <script defer src="backend/features/show-detail.js"></script>
+  <script defer src="components/handlers.js"></script>
+  <script defer src="components/skeleton.js"></script>
+  <script defer src="components/motion.js"></script>
   <script defer src="components/dates.js"></script>
   <script defer src="components/library.js"></script>
+  <script defer src="components/companion.js"></script>
   <script defer src="components/transfer-crypto.js"></script>
   <script defer src="components/backup-stream.js"></script>
   <script defer src="pages/discover.js"></script>
@@ -63,6 +70,7 @@
   <script defer src="pages/splash-studio.js"></script>
   <script defer src="pages/sync.js"></script>
   <script defer src="pages/thumbnails.js"></script>
+  <script defer src="pages/updates.js"></script>
   <script defer src="app.js"></script>
 </head>
 <body>

@@ -11,8 +11,8 @@
 @keyframes sp-pulse{0%,100%{opacity:.72}50%{opacity:1}}
 @keyframes sp-fab{from{opacity:0;transform:scale(.6) translate3d(0,12px,0)}to{opacity:1;transform:none}}
 
-body[data-nav-dir=forward] #page-content.page-route-enter{animation:sp-in-fwd calc(var(--speed,180ms) * 1.25) var(--ease-out) both}
-body[data-nav-dir=back] #page-content.page-route-enter{animation:sp-in-back calc(var(--speed,180ms) * 1.25) var(--ease-out) both}
+body[data-nav-dir=forward] #page-content.page-route-enter{animation:sp-in-fwd calc(var(--speed,180ms) * 1.25) var(--ease-out) backwards}
+body[data-nav-dir=back] #page-content.page-route-enter{animation:sp-in-back calc(var(--speed,180ms) * 1.25) var(--ease-out) backwards}
 
 /* ---- Sheets, dialogs, backdrops ---- */
 .choice-dialog[open]{animation:sp-sheet-up calc(var(--speed,180ms) * 1.9) var(--ease-spring) both}
@@ -29,9 +29,9 @@ dialog::backdrop{animation:sp-fade calc(var(--speed,180ms) * 1.4) ease both}
 
 /* ---- Micro-interactions ---- */
 .button,button,[role=button],a.demo-poster-open,.ios-pill,.icon-button,.nav-button,.sidebar-nav-button,.icon-picker-option,.entry-status-option {transition:transform calc(var(--speed,180ms) * .7) var(--ease-out),background-color var(--speed,180ms) var(--ease-in-out),color var(--speed,180ms) var(--ease-in-out),opacity var(--speed,180ms) var(--ease-in-out)}
-button:active,[role=button]:active,a.demo-poster-open:active,.ios-pill:active{transform:scale(.97)}
+
 :is(.item-card,.discover-card,.demo-poster-tile,.demo-up-next-card,.detail-section,.detail-card,.season-card,.series-guide-card,.ep-checkin-card,.stats-overview-tile,.stats-destination,.stats-panel,.timeline-day-card,.timeline-month-group,.timeline-item,.episode-row,.season-panel,.stats-activity-panel,.stats-activity-entry,.add-main-card,.add-metadata-section){transition:transform calc(var(--speed,180ms) * .7) var(--ease-out),border-color var(--speed,180ms) var(--ease-in-out)}
-:is(.item-card,.discover-card,.demo-poster-tile,.demo-up-next-card):active{transform:scale(.985)}
+
 .nav-button.active .nav-icon{animation:sp-fab calc(var(--speed,180ms) * 1.6) var(--ease-spring) both}
 .progress-line span,.demo-up-next-progress i {transition:width calc(var(--speed,180ms) * 1.8) var(--ease-out)}
 .toast{transition:transform calc(var(--speed,180ms) * 1.4) var(--ease-spring),opacity var(--speed,180ms) ease}
@@ -104,3 +104,14 @@ html[data-lowend="true"] :is(.item-card,.discover-card,.demo-poster-tile,.demo-u
 /* The bottom bar follows the user's Bar background choice on every device: the low-end profile used to force it solid
    (Android always uses it), so Glass and Transparent did nothing on phones. Glass keeps a light blur there. */
 html[data-lowend=true] .bottom-bar[data-bg="glass"]{backdrop-filter:blur(14px) saturate(160%)!important;-webkit-backdrop-filter:blur(14px) saturate(160%)!important}
+
+/* Bloom (Settings → Appearance): the soft accent glow of the Steam charts page, on every page and link. */
+html[data-bloom=true]{--bloom:0 0 10px color-mix(in srgb,var(--accent) 75%,transparent)}
+html[data-bloom=true] body a:not(.button){text-shadow:var(--bloom)}
+html[data-bloom=true] body :is(h1,h2){text-shadow:0 0 14px color-mix(in srgb,var(--accent) 55%,transparent)}
+html[data-bloom=true] body :is(.watchlist-tabs,.detail-tabs,.stats-media-tabs,.screenmark-media-tabs,.explore-mode-tabs) button:is(.active,.on)::after,
+html[data-bloom=true] body .steam-tab.active::after{box-shadow:var(--bloom)}
+html[data-bloom=true] body :is(.status-tab.on,.screenmark-media-tabs .lens-tab.on,.header-type .lens-tab.on){text-shadow:var(--bloom);box-shadow:0 8px 12px -10px var(--accent)}
+html[data-bloom=true] body :is(.button.primary,.library-chip.active,.steam-chip.active,button.ios-pill.active,.entry-status-option.active,.ss-tab.is-active){box-shadow:0 0 14px color-mix(in srgb,var(--accent) 55%,transparent)}
+html[data-bloom=true] body .nav-button.active svg{filter:drop-shadow(0 0 6px var(--accent))}
+html[data-bloom=true] body .progress-line span,html[data-bloom=true] body .watchlist-card-progress i,html[data-bloom=true] body .library-row-bar i{box-shadow:var(--bloom)}

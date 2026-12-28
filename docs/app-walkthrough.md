@@ -115,3 +115,10 @@ Discover keeps each provider's result separate. A saved title is identified by c
 ## Thumbnails, covers and profile updates (0.2.5)
 
 Profile ⋯ → Refresh thumbnails opens the Thumbnails page (Start, Pause, Resume, Stop). Changing a title's poster in Details updates every list at once, and "Use automatic cover" restores the source poster. The Add title bar sits at the bottom of the page, and Edit profile no longer overflows with long titles.
+
+## Lock, reminders, widget and franchises (0.2.6)
+
+- **Settings → Lock & reminders** has two switches. Turning App lock on or off asks for the fingerprint or screen lock first. Release reminders asks for notification permission.
+- **Widget:** add it from the home screen's widget list. It shows the status ring, up to four series with a next episode and, when tall enough, titles added per month. It updates while the app is used; tapping it opens the app.
+- **Franchises:** type a name in Franchise or series on Add / Edit, or fetch details again to take it from TMDB. Profile → Franchises lists each group in release order with a completed count.
+- **Check for updates:** Profile ⋯ → last item.

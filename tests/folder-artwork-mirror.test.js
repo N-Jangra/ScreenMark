@@ -101,7 +101,7 @@ test("newly cached artwork is mirrored per title without pruning other selected-
   assert.match(source, /saved\?\.localImageFingerprint === imageHash/);
   assert.match(source, /savedImages\.length === candidates\.length && savedImages\.every/);
   assert.match(source, /hasCompleteArtworkRefs\(cachedImages\.files, candidates\) && await cacheFilesExist\(cachedImages\.files\)/);
-  assert.match(source, /hasCompleteArtworkRefs\(item\.localImageFiles, candidates\) && cacheFilesExist\(item\.localImageFiles\)/);
+  assert.match(source, /hasCompleteArtworkRefs\(item\.localImageFiles, candidates\) && await cacheFilesExist\(item\.localImageFiles\)/);
   assert.match(source, /screenmark:folder-artwork-written/);
 });
 

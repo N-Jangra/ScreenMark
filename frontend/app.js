@@ -21,7 +21,7 @@
   const prefsDefaults = {
     splashStyle: "a", splashSize: 100, splashName: false,
     theme: "system", textSize: "normal", dateFormat: "auto", imageStorage: "all", artworkFormat: "both", artworkMaxEdge: 500, libraryMemory: "auto", detailCacheMode: "javascript", reduceMotion: false, animationSpeed: "fast", pageTransition: "slide", sheetAnimation: "slide", pressEffect: "shrink", progressAnimation: true, progressStyle: "smooth", skeletonShimmer: true, placeholderAnimation: "shimmer", mainColor: "default", accentColorDefaultVersion: 2,
-    profileCoverSource: "both", profileCoverMode: "random", profileCoverInterval: "visit", profileAvatarSource: "custom", profileAvatarMode: "random", profileAvatarInterval: "visit", profileAvatarPinned: "", profileCoverPinned: "", profileAvatarPinnedImage: "", profileCoverPinnedImage: "", showSidebar: true, showScrollbars: false, bottomBarStyle: "icon-color", bottomBarLabels: "icons-labels", bottomBarBackground: "solid", bottomBarTransparency: 100, navIcons: { discover: "bookmark", "series-watchlist": "tv", "movie-watchlist": "clapperboard", profile: "user-round" },
+    profileCoverSource: "both", profileCoverMode: "random", profileCoverInterval: "visit", profileAvatarSource: "custom", profileAvatarMode: "random", profileAvatarInterval: "visit", profileAvatarPinned: "", profileCoverPinned: "", profileAvatarPinnedImage: "", profileCoverPinnedImage: "", showSidebar: true, showScrollbars: false, bloomEffect: false, bottomBarStyle: "icon-color", bottomBarLabels: "icons-labels", bottomBarBackground: "solid", bottomBarTransparency: 100, navIcons: { discover: "bookmark", "series-watchlist": "tv", "movie-watchlist": "clapperboard", profile: "user-round" },
     navBar: { order: navKeys, visible: { "series-watchlist": true, "movie-watchlist": true, discover: true, profile: true } },
     metadataSourceOrder: ["tvmaze", "imdb", "omdb", "tvdb", "tmdb", "rottentomatoes", "anilist", "kitsu", "jikan"], customSources: [],
     dashboardDefaultCategory: "series",
@@ -258,14 +258,27 @@
   try { const rows = JSON.parse(localStorage.getItem(customCategoryKey) || "[]"); (Array.isArray(rows) ? rows : []).forEach(row => { if (row?.key && !config.categories.some(category => category.key === row.key)) config.categories.push(row); }); } catch (_) {}
   const trashStorageKey = `${storageKey}_trash_v1`;
   const readTrash = () => { try { const rows = JSON.parse(localStorage.getItem(trashStorageKey) || "[]"); const fresh = (Array.isArray(rows) ? rows : []).filter(row => row?.item && Date.now() - Number(row.deletedAt) < 30 * 86400000); if (fresh.length !== rows.length) localStorage.setItem(trashStorageKey, JSON.stringify(fresh)); return fresh; } catch (_) { return []; } };
-  const writeTrash = rows => { try { localStorage.setItem(trashStorageKey, JSON.stringify(rows)); } catch (_) {} };
-  const moveToTrash = item => {
-    const index = items.indexOf(item);
-    if (index < 0) return;
-    const trash = readTrash();
-    trash.unshift({ item: JSON.parse(JSON.stringify(item)), index, deletedAt: Date.now() });
-    writeTrash(trash);
+  // localStorage is small (about 5 MB). Temporary blob links are dead after a restart, and fetched details can be
+  // fetched again, so they are what gets dropped when space runs out. Returns false when the rows still do not fit.
+  const writeTrash = rows => {
+    const lasting = (key, value) => typeof value === "string" && value.startsWith("blob:") || key === "localImageData" ? undefined : value;
+    for (const replacer of [lasting, (key, value) => key === "cachedDetails" ? undefined : lasting(key, value)]) {
+      try { localStorage.setItem(trashStorageKey, JSON.stringify(rows, replacer)); return true; } catch (_) {}
+    }
+    return false;
   };
+  // Takes every title of one delete at once, so either all of them reach the trash or none is deleted.
+  const moveAllToTrash = targets => {
+    const trash = readTrash(), deletedAt = Date.now();
+    for (const item of targets) {
+      const index = items.indexOf(item);
+      if (index >= 0) trash.unshift({ item: JSON.parse(JSON.stringify(item)), index, deletedAt });
+    }
+    if (writeTrash(trash)) return true;
+    toast("Recently deleted is full, so nothing was deleted. Empty it in Settings and try again.");
+    return false;
+  };
+  const moveToTrash = item => moveAllToTrash([item]);
   const sessionUiKey = `${storageKey}_session_ui_v1`;
   const validMemoryModes = ["auto", "low", "minimum", "off"];
   let savedSessionUi = null;
@@ -425,6 +438,7 @@
     if (!["icons-labels", "icons-only", "labels-only"].includes(prefs.bottomBarLabels)) prefs.bottomBarLabels = prefsDefaults.bottomBarLabels;
     prefs.showSidebar = prefs.showSidebar !== false;
     prefs.showScrollbars = prefs.showScrollbars === true;
+    prefs.bloomEffect = prefs.bloomEffect === true;
     if (prefs.bottomBarBackground === "solid") prefs.bottomBarTransparency = 100;
     prefs.navIcons = { ...prefsDefaults.navIcons, ...(prefs.navIcons || {}) };
     delete prefs.navIcons.dashboard;
@@ -608,7 +622,7 @@
       ? `data-deferred-image${localOnly || inlineArtworkEntry ? ' data-local-only="true"' : ""}${localFetchScope ? ` data-local-fetch-scope="${esc(localFetchScope)}"` : ""} data-art-mode="${artMode}" data-local-item-id="${esc(cacheOwner.id)}"${episode?.id != null ? ` data-local-episode-id="${esc(episode.id)}"` : ""} data-local-cache-key="${esc(localCacheKey)}" data-local-cache-signature="${esc(localCacheSignature)}" data-lazy-src="${esc(inlineArtworkEntry ? "" : sized || "")}"${inlineArtworkEntry ? "" : fullAttr}`
       : `src="${esc(sized)}"${fullAttr}`;
     const placeholder = useLocalThumb || profilePinnedImage ? fallback : fallback.replace(/^(<[a-z][\w-]*)(?=[\s>])/i, "$1 hidden");
-    return `<img ${imageSource}${useLocalThumb || profilePinnedImage ? ' style="visibility:hidden"' : ""}${className ? ` class="${esc(className)}"` : ""} alt="${esc(alt)}" loading="lazy" decoding="async" onerror="if(this.dataset.fullSrc&&!this.dataset.fullTried){this.dataset.fullTried=1;this.src=this.dataset.fullSrc;return}this.hidden=true;this.style.visibility="";if(this.nextElementSibling)this.nextElementSibling.hidden=false">${placeholder}`;
+    return `<img ${imageSource}${useLocalThumb || profilePinnedImage ? ' style="visibility:hidden"' : ""}${className ? ` class="${esc(className)}"` : ""} alt="${esc(alt)}" loading="lazy" decoding="async" data-onerror="full-source">${placeholder}`;
   }
   const profilePinnedObjectUrls = new Map();
   async function hydrateProfilePinnedImages(root) {
@@ -891,6 +905,7 @@
   }
   function persist(scope) {
     detectAchievementAwards();
+    window.SplitAppCompanion?.changed();
     localMutationRevision += 1;
     noteLocalMutation(scope, localMutationRevision);
     if (scope && typeof scope === "object") {
@@ -1154,6 +1169,7 @@
     document.body.dataset.barStyle = prefs.bottomBarStyle;
     document.body.dataset.barLabels = prefs.bottomBarLabels;
     document.body.dataset.sidebar = prefs.showSidebar ? "shown" : "hidden";
+    document.documentElement.dataset.bloom = prefs.bloomEffect === true ? "true" : "false";
     document.documentElement.dataset.showScrollbars = prefs.showScrollbars === true ? "true" : "false";
     window.Capacitor?.Plugins?.ScrollbarControl?.setEnabled?.({ enabled: prefs.showScrollbars === true }).catch(() => {});
     document.body.dataset.iconStyle = "inline";
@@ -1210,12 +1226,14 @@
     if (!bar) return;
     const activeKey = activeNavigationKey();
     const byKey = new Map(navItems.map(item => [item.key, item]));
-    bar.innerHTML = prefs.navBar.order.filter(key => prefs.navBar.visible[key] !== false).map(key => {
+    const markup = prefs.navBar.order.filter(key => prefs.navBar.visible[key] !== false).map(key => {
       const item = byKey.get(key); if (!item) return "";
       const icon = prefs.navIcons[key] || item.icon;
     const iconMarkup = `<i data-lucide="${safeLucideName(icon, item.icon)}"></i>`;
       return `<button data-page="${item.key}" class="nav-button${activeKey === item.key ? " active" : ""}" aria-label="${esc(item.label)}"><span class="nav-icon" aria-hidden="true">${iconMarkup}</span><span>${esc(item.label)}</span></button>`;
     }).join("");
+    // Rewriting identical markup makes the icons flash.
+    if (markup !== bar.lastMarkup) { bar.innerHTML = markup; bar.lastMarkup = markup; }
   }
   function renderSidebar() {
     const sidebar = $("#sidebar-nav");
@@ -1285,7 +1303,7 @@
     scrollMemory.delete(key); scrollMemory.set(key, window.scrollY);
     while (scrollMemory.size > 100) scrollMemory.delete(scrollMemory.keys().next().value);
   };
-  try { history.scrollRestoration = "manual"; } catch (_) {}
+  try { window.history.scrollRestoration = "manual"; } catch (_) {}
   const restoreScroll = () => {
     if (page === "achievements") { window.scrollTo({ top: 0, behavior: "auto" }); return; }
     const key = scrollKey(), top = scrollMemory.get(key) || 0;
@@ -1295,6 +1313,91 @@
     window.scrollTo({ top, behavior: "auto" }); if (top) refreshGrids();
     if (top) requestAnimationFrame(() => { window.scrollTo({ top, behavior: "auto" }); refreshGrids(false); });
   };
+  // One press effect for every control: it dips while held and springs back on release. It animates the independent
+  // "scale" property, which runs on the compositor and leaves whatever transform an element already has alone.
+  // The dip waits a moment, so starting a scroll on a card or row does not make it flinch.
+  const pressable = "button, [role=button], a.button, a.demo-poster-open, summary, .item-card, .watchlist-card, .profile-poster, .discover-catalog-card, .profile-stat-card, .stats-reference-table-row, .stats-overview-tile, .stats-destination, .steam-card, .mix-row";
+  let pressed = null;
+  const dip = state => { state.animation = state.element.animate([{ scale: 1 }, { scale: state.depth }], { duration: 90, easing: "ease-out", fill: "forwards" }); };
+  function releasePress(event) {
+    if (!pressed) return;
+    const state = pressed;
+    pressed = null;
+    clearTimeout(state.timer);
+    // A tap shorter than the delay still answers; a scroll (pointercancel) stays still.
+    if (!state.animation && event?.type !== "pointerup") return;
+    const from = state.animation ? state.depth : 1 - (1 - state.depth) * .7;
+    state.animation?.cancel();
+    state.element.animate([{ scale: from }, { scale: 1 }], { duration: 260, easing: "cubic-bezier(.3,1.5,.5,1)" });
+  }
+  document.addEventListener("pointerdown", event => {
+    releasePress();
+    const style = prefs.pressEffect || "shrink";
+    if (style === "none" || style === "fade" || prefs.reduceMotion || prefs.animationSpeed === "off" || event.button > 0) return;
+    const element = event.target.closest?.(pressable);
+    if (!element?.animate || element.disabled) return;
+    // Wide rows move less than small buttons, so both read as the same amount of travel.
+    const travel = element.offsetWidth > 240 ? .025 : .06;
+    pressed = { element, depth: 1 - (style === "soft" ? travel / 2.5 : travel), animation: null };
+    const state = pressed;
+    state.timer = setTimeout(() => dip(state), 60);
+  }, { passive: true });
+  ["pointerup", "pointercancel", "dragstart"].forEach(type => document.addEventListener(type, releasePress, { passive: true }));
+  // Marks artwork as arrived so its placeholder tint is dropped (load and error do not bubble).
+  ["load", "error"].forEach(type => document.addEventListener(type, event => { if (event.target?.tagName === "IMG") event.target.dataset.loaded = "true"; }, true));
+  const freshPage = () => {
+    const template = document.createElement("template");
+    template.innerHTML = window.SplitAppPages[page](pageContext()).trim();
+    return template.content;
+  };
+  const drawIcons = root => window.lucide?.createIcons({ root, attrs: { "aria-hidden": "true" } });
+  // Redraws everything around the search box. The box itself stays, so typing and the keyboard are not interrupted.
+  let collectionSearchTimer = 0;
+  function updateCollectionResults() {
+    if (!["series", "movies", "series-favorites", "movie-favorites"].includes(page)) return;
+    const content = $("#page-content"), section = content.firstElementChild;
+    const fresh = freshPage().firstElementChild;
+    const holdsSearch = node => node.matches("[data-collection-search]") || node.querySelector("[data-collection-search]");
+    const keeper = section && [...section.children].find(holdsSearch), freshKeeper = fresh && [...fresh.children].find(holdsSearch);
+    if (!keeper || !freshKeeper) { render(); return; }
+    [...section.children].forEach(node => { if (node !== keeper) { disposeContentResources(node); node.remove(); } });
+    let before = true;
+    [...fresh.children].forEach(node => {
+      if (node === freshKeeper) { before = false; return; }
+      if (node.matches(".profile-filter-bar, .profile-filter-pill")) return; // already moved out to the toolbar
+      if (before) section.insertBefore(node, keeper); else section.append(node);
+    });
+    section.className = fresh.className;
+    lastPageHtml = "";
+    drawIcons(section);
+    mountVirtualGrids(content);
+    observeDeferredImages(section);
+    trackPosterLoading(content);
+  }
+  function updateDetailTab() {
+    if (page !== "details" || detailRef) return false;
+    const content = $("#page-content"), fresh = freshPage();
+    const panels = [...content.querySelectorAll(".detail-tab-panel")], buttons = [...content.querySelectorAll("[data-detail-tab]")];
+    const freshPanel = key => fresh.querySelector(`.detail-tab-panel[data-detail-panel="${key}"]`);
+    if (!panels.length || panels.some(panel => !freshPanel(panel.dataset.detailPanel))) return false;
+    const changed = [];
+    panels.forEach(panel => {
+      const next = freshPanel(panel.dataset.detailPanel);
+      if (panel.hidden && next.hidden) return;
+      disposeContentResources(panel);
+      panel.replaceWith(next); changed.push(next);
+    });
+    buttons.forEach(button => {
+      const next = fresh.querySelector(`[data-detail-tab="${button.dataset.detailTab}"]`);
+      if (!next) return;
+      button.className = next.className;
+      button.setAttribute("aria-selected", next.getAttribute("aria-selected") || "false");
+    });
+    changed.forEach(panel => { drawIcons(panel); observeDeferredImages(panel); });
+    requestAnimationFrame(() => prioritizeVisibleDetailImages(content));
+    if (detailTab === "cast" && content.querySelector("[data-cast-lazy]")) Promise.resolve().then(() => loadDetailCast());
+    return true;
+  }
   function renderKeepingCollectionScroll() {
     const preserve = ["series", "movies", "series-favorites", "movie-favorites"].includes(page);
     const top = preserve ? Math.max(0, Number(window.scrollY) || 0) : 0;
@@ -1508,6 +1611,44 @@
   // A collection with thousands of titles draws only the rows near the screen. The grid keeps its full height with
   // padding, so the scrollbar, "back" scroll restore and jumping around all behave as if every row existed.
   let virtualGrids = [], virtualScrollBound = false, virtualFrame = 0, virtualTimer = 0;
+  // Up to this many titles, rows stay in the page once built and the rest are built ahead while the screen is still.
+  // Bigger collections keep only the rows near the screen.
+  const VIRTUAL_KEEP = 800;
+  let virtualAheadTimer = 0, virtualScrolledAt = 0;
+  function scheduleBuildAhead(delay = 300) {
+    clearTimeout(virtualAheadTimer);
+    virtualAheadTimer = setTimeout(buildAhead, delay);
+  }
+  // One row per turn, so a touch never waits long.
+  function buildAhead() {
+    if (document.hidden) return;
+    const entry = virtualGrids.find(row => row.grid.isConnected && row.start !== undefined && row.source.count <= VIRTUAL_KEEP && (row.start > 0 || row.end * row.columns < row.source.count));
+    if (!entry) return;
+    if (Date.now() - virtualScrolledAt < 250) { scheduleBuildAhead(); return; }
+    const { grid, source, columns, row } = entry, total = source.count, rows = Math.ceil(total / columns);
+    const below = entry.end < rows, line = below ? entry.end : entry.start - 1;
+    const created = [];
+    for (let index = line * columns; index < Math.min(total, (line + 1) * columns); index++) {
+      const template = document.createElement("template");
+      template.innerHTML = source.tile(index);
+      if (template.content.firstElementChild) created.push(template.content.firstElementChild);
+    }
+    if (below) { entry.end++; grid.append(...created); }
+    else { entry.start--; grid.prepend(...created); }
+    grid.style.paddingTop = `${entry.start * row}px`;
+    grid.style.paddingBottom = `${Math.max(0, (rows - entry.end) * row)}px`;
+    finishTiles(grid, created, false);
+    scheduleBuildAhead(60);
+  }
+  function finishTiles(grid, created, firstDraw) {
+    // One call for all new tiles (each call walks the whole icon set), and only for icons not drawn yet.
+    const pending = created.flatMap(node => [...node.querySelectorAll("i[data-lucide]")]);
+    if (pending.length) window.lucide?.createIcons({ root: { querySelectorAll: selector => selector === "[data-lucide]" ? pending : [] }, attrs: { "aria-hidden": "true" } });
+    created.forEach(node => observeDeferredImages(node));
+    // Cached posters ask for synchronous decoding to avoid flashing; while scrolling that would stall the frame.
+    if (!firstDraw) created.forEach(node => node.querySelectorAll?.('img[decoding="sync"]').forEach(image => { image.decoding = "async"; }));
+    trackPosterLoading(grid.parentElement || grid);
+  }
   function virtualMetrics(grid) {
     const style = getComputedStyle(grid), tracks = style.gridTemplateColumns.split(" ").map(parseFloat).filter(value => value > 0);
     const columns = Math.max(1, tracks.length), width = tracks[0] || 0, gap = parseFloat(style.rowGap) || 0;
@@ -1526,15 +1667,17 @@
     // already target the right rows instead of drawing the top and redrawing.
     const gridRect = grid.getBoundingClientRect();
     const top = hintTop != null ? Math.max(0, hintTop - (gridRect.top + window.scrollY)) : -gridRect.top, viewport = window.innerHeight || document.documentElement.clientHeight || 800;
-    const buffer = viewport * 2.5;
+    // A smaller window drawn more often: each redraw then adds a few rows instead of two screens' worth.
+    const buffer = viewport * 1.5;
     const first = Math.max(0, Math.min(rows, Math.floor((top - buffer) / metrics.row)));
     const last = Math.max(first, Math.min(rows, Math.ceil((top + viewport + buffer) / metrics.row)));
     const needFirst = Math.max(0, Math.floor(top / metrics.row)), needLast = Math.min(rows, Math.ceil((top + viewport) / metrics.row));
     // Redraw only when the visible rows are no longer inside the drawn window (or the column count / size changed).
     // Rebuild while the visible rows are still a screenful away from the edge of the drawn window (not after they have run past it), so a fast flick never reaches empty space.
-    const lead = Math.max(2, Math.ceil(viewport / metrics.row));
+    const lead = Math.max(1, Math.ceil(viewport * .6 / metrics.row));
     if (!force && entry.start !== undefined && entry.columns === metrics.columns && entry.row === metrics.row && (needFirst - lead >= entry.start || entry.start === 0) && (needLast + lead <= entry.end || entry.end >= rows)) return false;
-    const start = Math.max(0, first - 2), end = Math.min(rows, last + 2);
+    let start = Math.max(0, first - 2), end = Math.min(rows, last + 2);
+    if (total <= VIRTUAL_KEEP && entry.start !== undefined && entry.columns === metrics.columns) { start = Math.min(start, entry.start); end = Math.max(end, Math.min(rows, entry.end)); }
     entry.start = start; entry.end = end; entry.columns = metrics.columns; entry.row = metrics.row;
     grid.style.gridAutoRows = `${metrics.tile}px`;
     grid.style.paddingTop = `${start * metrics.row}px`;
@@ -1562,10 +1705,10 @@
       disposeContentResources(node);
       node.remove();
     });
-    window.lucide?.createIcons({ root: grid, attrs: { "aria-hidden": "true" } });
-    created.forEach(node => observeDeferredImages(node));
-    trackPosterLoading(grid.parentElement || grid);
-    prioritizeVisibleCollectionImages(grid.parentElement || grid);
+    finishTiles(grid, created, force);
+    scheduleBuildAhead();
+    // Measuring every poster forces a layout, so it is done on the first draw only; while scrolling the observer loads them.
+    if (force) prioritizeVisibleCollectionImages(grid.parentElement || grid);
     return true;
   }
   let virtualRetryTimer = 0, virtualRetryCount = 0, virtualResizeObserver = null;
@@ -1587,6 +1730,7 @@
     if (!virtualScrollBound) {
       virtualScrollBound = true;
       window.addEventListener("scroll", scheduleVirtualUpdate, { passive: true });
+      window.addEventListener("scroll", () => { virtualScrolledAt = Date.now(); }, { passive: true });
       window.addEventListener("resize", () => { virtualGrids.forEach(entry => { entry.start = undefined; }); scheduleVirtualUpdate(); }, { passive: true });
     }
     const hint = document.body.dataset.navDir === "back" && !window.scrollY ? (scrollMemory.get(scrollKey()) || null) : null;
@@ -1618,9 +1762,13 @@
     if (need.length && window.SplitAppIDB?.getThumbs) {
       try {
         const sigByKey = new Map(need);
-        (await window.SplitAppIDB.getThumbs(need)).forEach(([key, blob]) => {
+        // Each new blob link blocks for a few milliseconds, so yield between small groups.
+        let made = 0;
+        for (const [key, blob] of await window.SplitAppIDB.getThumbs(need)) {
+          if (made && made % 4 === 0) await new Promise(resolve => setTimeout(resolve, 0));
+          made++;
           found.set(key, rememberThumbUrl(key, sigByKey.get(key), URL.createObjectURL(blob)));
-        });
+        }
       } catch (_) {}
     }
     trimThumbCache();
@@ -2542,6 +2690,7 @@
   // which blanks and reloads all thumbnails (the visible "blink").
   const STABLE_RENDER_PAGES = new Set(["profile", "series", "movies", "series-favorites", "movie-favorites", "series-watchlist", "movie-watchlist"]);
   let lastPageHtml = "", lastPageHtmlRoute = "";
+  let routeEnterTimer = 0;
   function render() {
     const phase0RenderStarted = phase0DiagnosticsEnabled() && page === "details" ? performance.now() : 0;
     if (metadataLibraryReady && !metadataSync && metadataSyncState?.entries?.some(entry => ["queued", "running"].includes(entry.status)) && navigator.onLine && prefs.metadataMode !== "offline" && !document.hidden) queueMicrotask(() => startMetadataSync(null, true, "needed", true, true));
@@ -2635,7 +2784,7 @@
       if (!fallback || fallback === page) { content.innerHTML = `<section class="settings-page"><p class="app-info">This page could not be loaded. Restart ScreenMark.</p></section>`; return; }
       page = fallback; setupStarted = false;
     }
-    const pageHtml = nextHtml ?? window.SplitAppPages[page](pageContext());
+    const pageHtml = window.SplitAppSkeleton?.forLoading(page, !libraryRestoreComplete && !items.length) || (nextHtml ?? window.SplitAppPages[page](pageContext()));
     lastPageHtml = STABLE_RENDER_PAGES.has(page) ? pageHtml : ""; lastPageHtmlRoute = STABLE_RENDER_PAGES.has(page) ? route : "";
     content.innerHTML = pageHtml;
     if (page === "profile") hydrateProfilePinnedImages(content);
@@ -2681,7 +2830,14 @@
         img.loading = "eager"; img.fetchPriority = "high";
       });
     }
-    if (enterRoute) requestAnimationFrame(() => { if (renderedRoute === route) content.classList.add("page-route-enter"); });
+    // Start the entrance in the same frame the page is drawn; waiting a frame showed it once, then faded it in again.
+    if (enterRoute) {
+      void content.offsetWidth;
+      content.classList.add("page-route-enter");
+      // Drop the class once the entrance is over, so later re-renders of this page do not replay it.
+      clearTimeout(routeEnterTimer);
+      routeEnterTimer = setTimeout(() => content.classList.remove("page-route-enter"), 900);
+    }
     const collectionToolbar = content.querySelector(".profile-filter-bar, .profile-filter-pill");
     if (collectionToolbar) {
       collectionToolbar.id = "collection-toolbar";
@@ -2990,6 +3146,7 @@
     items = Array.isArray(selected.items) ? selected.items.filter(item => config.categories.some(category => category.key === item.category)) : [];
     itemIndexItems = null;
     history = Array.isArray(selected.history) ? selected.history : [];
+    selected = { ...selected, preferences: window.SplitAppBackend?.keepSecrets?.(selected.preferences, prefs) ?? selected.preferences };
     if (selected.loadedFromFolder) {
       Object.keys(prefs).forEach(key => delete prefs[key]);
       Object.assign(prefs, JSON.parse(JSON.stringify(prefsDefaults)));
@@ -3062,6 +3219,14 @@
     localStorage.removeItem(`${storageKey}_history`); rowStore("history", 2000).rows = [];
     await Promise.all([persist({ meta: true, replaceHistory: true }), window.SplitAppBackend?.clearJournal?.("history")]);
   }
+  // Clearing also removes the folders in the selected storage folder, so write a copy first under
+  // its own name, where no later backup overwrites it.
+  async function safetyCopy(reason) {
+    if (!nativeAndroid || !window.SplitAppBackend?.exportLibrary || !items.length) return true;
+    const saved = await exportList({ silent: true, label: `before-${reason}-${Date.now()}` });
+    if (saved) return true;
+    return appConfirm("A safety backup could not be saved, so these titles could not be recovered. Delete anyway?", { title: "No backup", confirmLabel: "Delete anyway", danger: true });
+  }
   async function runStorageAction(action) {
     if (action === "metadata" || action === "images" || action === "temporary") {
       await clearAppCaches(action); render(); toast("Temporary cache cleared."); return;
@@ -3078,11 +3243,13 @@
       await clearLibraryHistory(); render(); toast("History cleared."); return;
     }
     if (action === "clear-data") {
-      if (!(await appConfirm("Clear all tracked movies, series and activity history from this device?", { title: "Clear tracked data", confirmLabel: "Clear", danger: true }))) return;
+      if (!(await appConfirm("Clear all tracked movies, series and activity history from this device and from the selected storage folder?", { title: "Clear tracked data", confirmLabel: "Clear", danger: true }))) return;
+      if (!(await safetyCopy("clear"))) return;
       items = []; itemIndexItems = null; history = []; persist(); render(); toast("Tracked data cleared."); return;
     }
     if (action === "factory-reset") {
-      if (!(await appConfirm("Factory reset ScreenMark? This removes your library, settings, and app cache from this device.", { title: "Factory reset", confirmLabel: "Reset", danger: true }))) return;
+      if (!(await appConfirm("Factory reset ScreenMark? This removes your library, settings, and app cache from this device, and its folders from the selected storage folder.", { title: "Factory reset", confirmLabel: "Reset", danger: true }))) return;
+      if (!(await safetyCopy("reset"))) return;
       await clearAppCaches("temporary");
       localStorage.removeItem(`${storageKey}_log`); rowStore("log", 200).rows = [];
       try { await window.Capacitor?.Plugins?.EncryptedStore?.clearState?.(); } catch (_) {}
@@ -3105,11 +3272,23 @@
     goto("add");
     setTimeout(() => $("#item-form")?.elements.title.focus(), 50);
   }
+  // Uploaded covers are saved inside the library database, so keep them small.
+  async function shrinkCover(source) {
+    try {
+      const picture = new Image(); picture.src = source; await picture.decode();
+      const scale = Math.min(1, 900 / Math.max(picture.width, picture.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(picture.width * scale); canvas.height = Math.round(picture.height * scale);
+      canvas.getContext("2d").drawImage(picture, 0, 0, canvas.width, canvas.height);
+      const smaller = canvas.toDataURL("image/webp", 0.85);
+      return smaller.length < source.length ? smaller : source;
+    } catch (_) { return source; }
+  }
   function readAddImage(file) {
     if (!file || !file.type.startsWith("image/")) return;
     const reader = new FileReader();
-    reader.onload = () => {
-      const image = String(reader.result || "");
+    reader.onload = async () => {
+      const image = await shrinkCover(String(reader.result || ""));
       const field = $("#item-form")?.elements.image;
       const preview = $("[data-add-image-preview]");
       if (field) field.value = image;
@@ -3132,7 +3311,7 @@
       const currentBox = $("#add-metadata-results"), currentMessage = $("#add-metadata-message");
       if (!currentBox || !currentMessage) return;
       currentBox._results = results;
-      currentBox.innerHTML = results.slice(0, 16).map((result, index) => `<article class="add-metadata-result">${result.image ? `<img src="${esc(result.image)}" alt="" loading="lazy" decoding="async" onerror="this.hidden=true">` : ""}<div><strong>${esc(result.title)}</strong><small>${esc(result.source)}${result.year ? ` · ${esc(result.year)}` : ""}${result.subtitle ? ` · ${esc(result.subtitle)}` : ""}</small><p>${esc(result.description || "")}</p></div><button class="button secondary small" type="button" data-add-metadata-index="${index}">Use</button></article>`).join("");
+      currentBox.innerHTML = results.slice(0, 16).map((result, index) => `<article class="add-metadata-result">${result.image ? `<img src="${esc(result.image)}" alt="" loading="lazy" decoding="async" data-onerror="hide">` : ""}<div><strong>${esc(result.title)}</strong><small>${esc(result.source)}${result.year ? ` · ${esc(result.year)}` : ""}${result.subtitle ? ` · ${esc(result.subtitle)}` : ""}</small><p>${esc(result.description || "")}</p></div><button class="button secondary small" type="button" data-add-metadata-index="${index}">Use</button></article>`).join("");
       currentMessage.textContent = results.length ? `${results.length} matches found${results.warnings?.length ? `; ${results.warnings.length} source(s) unavailable` : ""}.` : "No matches found.";
     } catch (error) {
       if (requestId !== addMetadataRequestId || page !== "add") return;
@@ -3194,7 +3373,9 @@
     const form = event.currentTarget; const data = new FormData(form); const id = data.get("id");
     const old = id ? itemById(id) : null; const key = data.get("category") || old?.category || config.categories[0]?.key;
     const image = String(data.get("image") || "");
-    const entry = { ...old, id: id || crypto.randomUUID(), title: String(data.get("title")).trim(), category: key, status: data.get("status") || defaultStatus(key), progress: Math.max(0, Number(data.get("progress")) || 0), goal: Math.max(0, Number(data.get("goal")) || 0), image, ...(image.startsWith("data:image/") ? { localThumbnailData: image } : {}), description: String(data.get("description") || "").trim(), metadataSource: String(data.get("metadataSource") || ""), providerId: String(data.get("providerId") || ""), url: String(data.get("url") || ""), year: String(data.get("year") || ""), createdAt: old?.createdAt || Date.now(), updatedAt: old?.updatedAt || Date.now() };
+    const entry = { ...old, id: id || crypto.randomUUID(), title: String(data.get("title")).trim(), category: key, status: data.get("status") || defaultStatus(key), progress: Math.max(0, Number(data.get("progress")) || 0), goal: Math.max(0, Number(data.get("goal")) || 0), image, uploadedCover: image.startsWith("data:image/"), ...(image.startsWith("data:image/") ? { localThumbnailData: image } : {}), description: String(data.get("description") || "").trim(), metadataSource: String(data.get("metadataSource") || ""), providerId: String(data.get("providerId") || ""), url: String(data.get("url") || ""), year: String(data.get("year") || ""), createdAt: old?.createdAt || Date.now(), updatedAt: old?.updatedAt || Date.now() };
+    const franchise = String(data.get("franchise") || "").trim();
+    if (franchise === String(entry.facts?.franchise || "")) delete entry.franchise; else entry.franchise = franchise;
     if (key === "movie" && [roles.active, roles.hold].includes(entry.status)) entry.status = roles.queued;
     if (key === "series") {
       const progress = Math.max(entry.progress, (entry.watchedEpisodeIds || []).length);
@@ -3244,7 +3425,7 @@
     const item = itemById(id); if (!item) return;
     if (!(await appConfirm(`Delete “${item.title}” from your library?`, { title: "Delete title", confirmLabel: "Delete", danger: true }))) return;
     if (prefs.backupBeforeDestructive) exportList({ silent: true });
-    moveToTrash(item);
+    if (!moveToTrash(item)) return;
     recordLibraryChange("removed", `Deleted ${item.title}.`, [id]); items = items.filter(entry => entry.id !== id); itemIndexItems = null;
     await persist({ removed: [id], urgent: true }); entryDraftId = null; goto(addReturnPage); toast("Entry deleted.");
   }
@@ -3812,7 +3993,7 @@
   const pendingLibraryItemWrites = new Map();
   function saveLibraryItemToIDB(item) {
     const save = window.SplitAppBackend?.saveLibraryItemToIDB;
-    if (typeof save === "function") return Promise.resolve(save.call(window.SplitAppBackend, item, { history, preferences: prefs }));
+    if (typeof save === "function") return Promise.resolve(save.call(window.SplitAppBackend, item, { history, preferences: prefs, liveItems: items, itemCount: items.length }));
     return persist({ ids: [item.id] });
   }
   function addDiscoverResult(result, origin = "Discover", options = {}) {
@@ -4088,7 +4269,7 @@
     try {
       const results = await window.SplitAppDiscovery.testCustomSource(config, "zelda", detailSettings());
       output.dataset.state = results.length ? "ok" : "error";
-      output.innerHTML = results.length ? `<strong>${results.length} result${results.length === 1 ? "" : "s"} found</strong>${results.slice(0, 4).map(row => `<div class="cs-test-row">${row.image ? `<img src="${esc(row.image)}" alt="" onerror="this.hidden=true">` : ""}<span>${esc(row.title)}<small>${esc(row.subtitle || row.year || "")}</small></span></div>`).join("")}` : "The request worked but no results matched. Check the results path and the title field.";
+      output.innerHTML = results.length ? `<strong>${results.length} result${results.length === 1 ? "" : "s"} found</strong>${results.slice(0, 4).map(row => `<div class="cs-test-row">${row.image ? `<img src="${esc(row.image)}" alt="" data-onerror="hide">` : ""}<span>${esc(row.title)}<small>${esc(row.subtitle || row.year || "")}</small></span></div>`).join("")}` : "The request worked but no results matched. Check the results path and the title field.";
     } catch (error) { output.dataset.state = "error"; output.textContent = `Failed: ${error?.message || error}`; }
   }
   async function testMetadataSource(sourceKey, button) {
@@ -5870,9 +6051,9 @@
   }
   async function deleteFromDetails(id) {
     const item = itemById(id); if (!item) return;
-    recordLibraryChange("removed", `Deleted ${item.title}.`, [id]);
     if (prefs.backupBeforeDestructive) exportList({ silent: true });
-    moveToTrash(item);
+    if (!moveToTrash(item)) return;
+    recordLibraryChange("removed", `Deleted ${item.title}.`, [id]);
     items = items.filter(entry => entry.id !== id); itemIndexItems = null;
     detailItemId = null; detailData = null; detailPreview = null;
     await persist({ removed: [id], urgent: true }); goto(detailReturnPage); toast("Entry deleted.");
@@ -5922,10 +6103,10 @@
       const sourceName = sources.find(source => source.key === state.key)?.name || state.key;
       if (preview) {
         const fields = [["Source", sourceName], ["Year", preview.year], ["Runtime", preview.runtime || preview.runtimeMinutes], ["Genre", Array.isArray(preview.genres) ? preview.genres.join(", ") : preview.genre], ["Provider ID", preview.providerId]].filter(([, value]) => value);
-        dialog.innerHTML = `<div class="choice-dialog-grabber"></div><header class="choice-dialog-header"><div><p class="settings-overline">CHECK THIS MATCH</p><h2>${esc(current.title)}</h2></div><button class="choice-dialog-close" type="button" data-fix-close aria-label="Close">×</button></header><div class="fix-match-body fix-match-preview"><div class="fix-match-preview-head">${preview.image ? `<img src="${esc(preview.image)}" alt="" onerror="this.hidden=true">` : `<span class="fix-match-preview-noart">No poster</span>`}<div><small>${esc(sourceName)} result</small><h3>${esc(preview.title)}</h3><dl>${fields.map(([label, value]) => `<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`).join("")}</dl></div></div>${preview.description ? `<p class="fix-match-preview-desc">${esc(preview.description)}</p>` : `<p class="fix-match-status">Check the title, year and poster before linking.</p>`}<div class="fix-match-preview-compare"><span>Your title</span><strong>${esc(current.title)}${current.year ? ` · ${esc(current.year)}` : ""}</strong></div><div class="fix-match-preview-actions">${/^https?:\/\//i.test(preview.url || "") ? `<a class="button secondary" href="${esc(preview.url)}" target="_blank" rel="noopener noreferrer">Open source ↗</a>` : ""}<button type="button" class="button secondary" data-fix-back>Back</button><button type="button" class="button primary" data-fix-use="${state.preview}">Use this match</button></div></div>`;
+        dialog.innerHTML = `<div class="choice-dialog-grabber"></div><header class="choice-dialog-header"><div><p class="settings-overline">CHECK THIS MATCH</p><h2>${esc(current.title)}</h2></div><button class="choice-dialog-close" type="button" data-fix-close aria-label="Close">×</button></header><div class="fix-match-body fix-match-preview"><div class="fix-match-preview-head">${preview.image ? `<img src="${esc(preview.image)}" alt="" data-onerror="hide">` : `<span class="fix-match-preview-noart">No poster</span>`}<div><small>${esc(sourceName)} result</small><h3>${esc(preview.title)}</h3><dl>${fields.map(([label, value]) => `<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`).join("")}</dl></div></div>${preview.description ? `<p class="fix-match-preview-desc">${esc(preview.description)}</p>` : `<p class="fix-match-status">Check the title, year and poster before linking.</p>`}<div class="fix-match-preview-compare"><span>Your title</span><strong>${esc(current.title)}${current.year ? ` · ${esc(current.year)}` : ""}</strong></div><div class="fix-match-preview-actions">${/^https?:\/\//i.test(preview.url || "") ? `<a class="button secondary" href="${esc(preview.url)}" target="_blank" rel="noopener noreferrer">Open source ↗</a>` : ""}<button type="button" class="button secondary" data-fix-back>Back</button><button type="button" class="button primary" data-fix-use="${state.preview}">Use this match</button></div></div>`;
         return;
       }
-      dialog.innerHTML = `<div class="choice-dialog-grabber"></div><header class="choice-dialog-header"><div><p class="settings-overline">FIX MATCH</p><h2>${esc(current.title)}</h2></div><button class="choice-dialog-close" type="button" data-fix-close aria-label="Close">×</button></header><div class="fix-match-body"><div class="fix-match-search"><select data-fix-source aria-label="Source">${sources.map(source => `<option value="${esc(source.key)}"${source.key === state.key ? " selected" : ""}>${esc(source.name)}</option>`).join("")}</select><input type="search" data-fix-query value="${esc(state.query ?? current.title)}" placeholder="Search this source"><button type="button" class="button primary small" data-fix-search>Search</button></div><p class="fix-match-status" role="status">${esc(state.message)}</p><ul class="fix-match-results">${state.rows.map((row, index) => `<li><span class="fix-match-art">${row.image ? `<img src="${esc(row.image)}" alt="" loading="lazy" decoding="async" onerror="this.hidden=true">` : ""}</span><span class="fix-match-copy"><strong>${esc(row.title)}</strong><small>${esc([row.year, row.description].filter(Boolean).join(" · ") || row.providerId)}</small></span><button type="button" class="button secondary small" data-fix-view="${index}">View</button><button type="button" class="button primary small" data-fix-use="${index}">Use</button></li>`).join("")}</ul></div>`;
+      dialog.innerHTML = `<div class="choice-dialog-grabber"></div><header class="choice-dialog-header"><div><p class="settings-overline">FIX MATCH</p><h2>${esc(current.title)}</h2></div><button class="choice-dialog-close" type="button" data-fix-close aria-label="Close">×</button></header><div class="fix-match-body"><div class="fix-match-search"><select data-fix-source aria-label="Source">${sources.map(source => `<option value="${esc(source.key)}"${source.key === state.key ? " selected" : ""}>${esc(source.name)}</option>`).join("")}</select><input type="search" data-fix-query value="${esc(state.query ?? current.title)}" placeholder="Search this source"><button type="button" class="button primary small" data-fix-search>Search</button></div><p class="fix-match-status" role="status">${esc(state.message)}</p><ul class="fix-match-results">${state.rows.map((row, index) => `<li><span class="fix-match-art">${row.image ? `<img src="${esc(row.image)}" alt="" loading="lazy" decoding="async" data-onerror="hide">` : ""}</span><span class="fix-match-copy"><strong>${esc(row.title)}</strong><small>${esc([row.year, row.description].filter(Boolean).join(" · ") || row.providerId)}</small></span><button type="button" class="button secondary small" data-fix-view="${index}">View</button><button type="button" class="button primary small" data-fix-use="${index}">Use</button></li>`).join("")}</ul></div>`;
     };
     const search = async () => { state.query = dialog.querySelector("[data-fix-query]")?.value.trim() || ""; state.key = dialog.querySelector("[data-fix-source]")?.value || state.key; if (!state.query) return; state.rows = []; state.preview = null; state.message = "Searching…"; paint(); try { state.rows = (await window.SplitAppDiscovery.searchSource(state.query, item.category, detailSettings(), state.key)).slice(0, 15); state.message = state.rows.length ? "Choose the correct title." : "No results from this source."; } catch (error) { state.message = error?.message || "Search failed."; } paint(); };
     dialog.onclick = event => {
@@ -5975,7 +6156,7 @@
     let dialog = $("#cover-picker-dialog"); if (!dialog) { dialog = document.createElement("dialog"); dialog.id = "cover-picker-dialog"; dialog.className = "choice-dialog cover-picker-dialog"; document.body.appendChild(dialog); }
     const paint = (urls, loading = false) => {
       if (!dialog.isConnected) return;
-      dialog.innerHTML = `<div class="choice-dialog-grabber"></div><header class="choice-dialog-header"><div><p class="settings-overline">COVER</p><h2>${esc(item.title)}</h2></div><button class="choice-dialog-close" type="button" data-cover-close aria-label="Close">×</button></header><div class="cover-picker-body"><p class="fix-match-status">${loading ? "Loading saved images from this device…" : item.customCover ? "Using your chosen cover." : "Pick a cover already saved on this device."}</p><div class="cover-picker-grid">${loading ? "" : urls.length ? urls.map(({ url, src }) => `<button type="button" class="cover-choice${item.customCover === url ? " is-current" : ""}" data-cover-url="${esc(url)}"><img src="${esc(src)}" alt="" loading="lazy" decoding="async" onerror="this.closest('button').hidden=true"></button>`).join("") : `<p class="fix-match-status">No saved image copy is linked to this title yet. Only artwork already saved on this device appears here.</p>`}</div>${!loading && item.customCover ? '<button type="button" class="button secondary" data-cover-auto>Use automatic cover</button>' : ""}</div>`;
+      dialog.innerHTML = `<div class="choice-dialog-grabber"></div><header class="choice-dialog-header"><div><p class="settings-overline">COVER</p><h2>${esc(item.title)}</h2></div><button class="choice-dialog-close" type="button" data-cover-close aria-label="Close">×</button></header><div class="cover-picker-body"><p class="fix-match-status">${loading ? "Loading saved images from this device…" : item.customCover ? "Using your chosen cover." : "Pick a cover already saved on this device."}</p><div class="cover-picker-grid">${loading ? "" : urls.length ? urls.map(({ url, src }) => `<button type="button" class="cover-choice${item.customCover === url ? " is-current" : ""}" data-cover-url="${esc(url)}"><img src="${esc(src)}" alt="" loading="lazy" decoding="async" data-onerror="hide-button"></button>`).join("") : `<p class="fix-match-status">No saved image copy is linked to this title yet. Only artwork already saved on this device appears here.</p>`}</div>${!loading && item.customCover ? '<button type="button" class="button secondary" data-cover-auto>Use automatic cover</button>' : ""}</div>`;
     };
     dialog.onclick = event => { if (event.target === dialog || eventClosest(event, "[data-cover-close]")) { closePopup(dialog); return; } const choice = eventClosest(event, "[data-cover-url]"), automatic = eventClosest(event, "[data-cover-auto]"); if (!choice && !automatic) return; const finish = () => { item.updatedAt = Date.now(); persist({ ids: [item.id] }); closePopup(dialog); render(); toast(automatic ? "Automatic cover restored." : "Cover updated."); };
       if (!choice) {
@@ -6043,13 +6224,13 @@
         else if (action === "remove") {
           if (!(await appConfirm(`Remove “${target.title}” from your collection?`, { title: "Remove title", confirmLabel: "Remove", danger: true }))) return;
           if (prefs.backupBeforeDestructive) exportList({ silent: true });
-          moveToTrash(target);
+          if (!moveToTrash(target)) return;
           recordLibraryChange("removed", `Removed ${target.title}.`, [target.id]); items = items.filter(entry => entry.id !== target.id); itemIndexItems = null; persist({ removed: [target.id] }); render(); toast("Entry removed.");
         } else if (action !== "cancel") { setItemStatus(target, action); render(); toast(`Marked as ${action}.`); }
       });
     }
     dialog.dataset.itemId = id;
-    dialog.innerHTML = `<div class="ios-action-group"><p>${esc(item.title)}</p><button type="button" data-sheet-action="${esc(roles.active)}" class="accent"><i data-lucide="circle-play"></i>Mark as ${esc(roles.active)}</button><button type="button" data-sheet-action="${esc(roles.done)}" class="success"><i data-lucide="check-circle"></i>Mark as ${esc(roles.done)}</button><button type="button" data-sheet-action="edit"><i data-lucide="pencil"></i>Edit entry</button><button type="button" data-sheet-action="details"><i data-lucide="info"></i>View Full Details</button><button type="button" data-sheet-action="remove" class="danger"><i data-lucide="trash-2"></i>Remove from Collection</button></div><button type="button" class="ios-action-cancel" data-sheet-action="cancel">Cancel</button>`;
+    dialog.innerHTML = `<div class="ios-action-group"><p>${esc(item.title)}</p>${item.category === "series" && Math.max(Number(item.progress) || 0, (item.watchedEpisodeIds || []).length) > 0 ? `<button type="button" data-sheet-action="${esc(roles.active)}" class="accent"><i data-lucide="circle-play"></i>Mark as ${esc(roles.active)}</button>` : ""}<button type="button" data-sheet-action="${esc(roles.done)}" class="success"><i data-lucide="check-circle"></i>Mark as ${esc(roles.done)}</button><button type="button" data-sheet-action="edit"><i data-lucide="pencil"></i>Edit entry</button><button type="button" data-sheet-action="details"><i data-lucide="info"></i>View Full Details</button><button type="button" data-sheet-action="remove" class="danger"><i data-lucide="trash-2"></i>Remove from Collection</button></div><button type="button" class="ios-action-cancel" data-sheet-action="cancel">Cancel</button>`;
     window.lucide?.createIcons({ root: dialog, attrs: { "aria-hidden": "true" } });
     showPopup(dialog);
   }
@@ -6161,6 +6342,7 @@
   }
 
   function setPreference(key, value) {
+    if (key === "appLock" || key === "releaseReminders") { window.SplitAppCompanion?.toggle(key, value); return; }
     prefs[key] = value;
     if (key === "detailCacheMode") {
       if (!['javascript', 'rust', 'combined'].includes(value)) prefs.detailCacheMode = "combined";
@@ -6354,14 +6536,14 @@
     try { return await exportListBody(options); }
     finally { exportRunning = false; if (exportCardShown) { exportCardShown = false; importProgress("Export finished", 1, { done: true, quiet: true }); } }
   }
-  async function exportListBody({ silent = false, password = "", share = false } = {}) {
+  async function exportListBody({ silent = false, password = "", share = false, label = "" } = {}) {
     const backend = window.SplitAppBackend;
     if (password && (!nativeAndroid || !backend?.exportLibrary)) { toast("Password-protected transfer files are currently available in the Android app."); return; }
     if (nativeAndroid && backend?.exportLibrary) {
       let lastToast = 0;
       try {
         if (!silent && !share) toast("Choose where to save your library…");
-        const result = await backend.exportLibrary({ items, history, preferences: prefs }, { mode: silent ? "folder" : share ? "share" : "ask", password, onProgress: (done, total, status) => {
+        const result = await backend.exportLibrary({ items, history, preferences: prefs }, { mode: silent ? "folder" : share ? "share" : "ask", password, label, onProgress: (done, total, status) => {
           if (status?.notificationsAllowed === false) { toast("Allow notifications to see export progress while ScreenMark is in the background."); lastToast = Date.now(); return; }
           importProgress("Exporting backup…", total ? done / total : null, { quiet: true }); exportCardShown = true;
           if (Date.now() - lastToast > 700 && done < total) { lastToast = Date.now(); toast(`Exporting… ${Math.round(done / total * 100)}%`); }
@@ -6568,7 +6750,8 @@
       };
         const rowItemId = () => collisions[position]?.item.id;
         paint(); showPopup(dialog);
-        await new Promise(resolve => { dialog._finishDuplicateReview = resolve; });
+        // Back closes the dialog without a click: finish with the choices made so far.
+        await new Promise(resolve => { dialog._finishDuplicateReview = resolve; dialog.addEventListener("close", resolve, { once: true }); });
         const keepIds = accepted;
         for (const collision of collisions) if (!keepIds.has(collision.item.id)) fresh.splice(fresh.indexOf(collision.item), 1);
       }
@@ -6586,7 +6769,8 @@
         ...patches.filter(row => row.transferImages).map(row => [String(row.item.id), row.transferImages])
       ]);
       restoredArtItems.forEach(item => { delete item._transferImagesPending; });
-      if (data.preferences && typeof data.preferences === "object" && !Array.isArray(data.preferences)) Object.assign(prefs, data.preferences);
+      if (data.preferences && typeof data.preferences === "object" && !Array.isArray(data.preferences)) Object.assign(prefs, window.SplitAppBackend?.keepSecrets?.(data.preferences, prefs) ?? data.preferences);
+      refreshSourceRegistry(); normalizeNavigationPrefs(); applyPreferences();
       for (const [field, key] of [["avatar", "screenmark_profile_avatar"], ["cover", "screenmark_profile_cover"]]) {
         if (/^data:image\//i.test(String(data.profileImages?.[field] || ""))) { try { localStorage.setItem(key, data.profileImages[field]); } catch (_) {} }
       }
@@ -6629,7 +6813,7 @@
     toast("Replaying animations.");
   }
   function resetAppearance() {
-    ["theme", "textSize", "dateFormat", "mainColor", "showSidebar", "showScrollbars", "bottomBarStyle", "bottomBarLabels", "bottomBarBackground", "bottomBarTransparency"].forEach(key => { prefs[key] = JSON.parse(JSON.stringify(prefsDefaults[key])); });
+    ["theme", "textSize", "dateFormat", "mainColor", "showSidebar", "showScrollbars", "bloomEffect", "bottomBarStyle", "bottomBarLabels", "bottomBarBackground", "bottomBarTransparency"].forEach(key => { prefs[key] = JSON.parse(JSON.stringify(prefsDefaults[key])); });
     prefs.navIcons = { ...prefsDefaults.navIcons };
     prefs.navBar = { order: [...navKeys], visible: { ...prefsDefaults.navBar.visible } };
     persist({ meta: true }); applyPreferences(); render(); toast("Appearance settings restored.");
@@ -6668,12 +6852,36 @@
       const moved = items.filter(item => item.category === key && item.status === name);
       statusOptions.custom[key] = (statusOptions.custom[key] || []).filter(value => value !== name); saveStatusOptions();
       if (moved.length && row) { const fallback = row.statuses[0] || roles.queued; moved.forEach(item => { item.status = fallback; item.updatedAt = Date.now(); }); persist({ ids: moved.map(item => item.id) }); }
-      render(); toast(moved.length ? `Status removed. ${moved.length} X moved to ${row?.statuses[0] || "Backlog"}.` : "Status removed."); return;
+      render(); toast(moved.length ? `Status removed. ${moved.length} ${moved.length === 1 ? "title" : "titles"} moved to ${row?.statuses[0] || "Backlog"}.` : "Status removed."); return;
+    }
+    const trashBulk = eventClosest(event, "[data-trash-bulk]");
+    if (trashBulk) {
+      const picked = new Set($$("[data-trash-pick]:checked").map(box => Number(box.dataset.trashPick)));
+      if (!picked.size) return;
+      const restoring = trashBulk.dataset.trashBulk === "restore";
+      (async () => {
+        if (!restoring && !(await appConfirm(`Delete ${picked.size} ${picked.size === 1 ? "entry" : "entries"} forever? This cannot be undone.`, { title: "Delete forever", confirmLabel: "Delete", danger: true }))) return;
+        const trash = readTrash(), done = new Set(), restored = [];
+        trash.forEach((row, at) => {
+          if (!picked.has(at)) return;
+          if (restoring) {
+            if (!row?.item || itemById(row.item.id) || restored.includes(row.item.id)) return;
+            items.splice(Math.min(Number(row.index) || 0, items.length), 0, row.item); restored.push(row.item.id);
+          }
+          done.add(at);
+        });
+        writeTrash(trash.filter((_, at) => !done.has(at)));
+        // Rows are re-numbered after this; a tick carried over by the redraw would select a different entry.
+        $$("[data-trash-pick], [data-trash-all]").forEach(box => { box.checked = false; });
+        if (restored.length) { itemIndexItems = null; recordLibraryChange("restored", `Restored ${restored.length} title${restored.length === 1 ? "" : "s"}.`, restored); persist({ ids: restored }); }
+        render(); toast(`${done.size} ${done.size === 1 ? "entry" : "entries"} ${restoring ? "restored" : "deleted"}.`);
+      })();
+      return;
     }
     const trashRestore = eventClosest(event, "[data-trash-restore]");
-    if (trashRestore) { const trash = readTrash(), index = Number(trashRestore.dataset.trashRestore), row = trash[index]; if (row?.item && !itemById(row.item.id)) { items.splice(Math.min(Number(row.index) || 0, items.length), 0, row.item); itemIndexItems = null; writeTrash(trash.filter((_, at) => at !== index)); persist({ ids: [row.item.id] }); render(); toast("Title restored."); } return; }
+    if (trashRestore) { const trash = readTrash(), index = Number(trashRestore.dataset.trashRestore), row = trash[index]; if (row?.item && !itemById(row.item.id)) { items.splice(Math.min(Number(row.index) || 0, items.length), 0, row.item); itemIndexItems = null; writeTrash(trash.filter((_, at) => at !== index)); $$("[data-trash-pick], [data-trash-all]").forEach(box => { box.checked = false; }); recordLibraryChange("restored", `Restored ${row.item.title}.`, [row.item.id]); persist({ ids: [row.item.id] }); render(); toast("Title restored."); } return; }
     const trashDelete = eventClosest(event, "[data-trash-delete]");
-    if (trashDelete) { const trash = readTrash(); trash.splice(Number(trashDelete.dataset.trashDelete), 1); writeTrash(trash); render(); return; }
+    if (trashDelete) { const trash = readTrash(); trash.splice(Number(trashDelete.dataset.trashDelete), 1); writeTrash(trash); $$("[data-trash-pick], [data-trash-all]").forEach(box => { box.checked = false; }); render(); return; }
     const openDetailButton = eventClosest(event, "[data-open-details]");
     if (openDetailButton) {
       event.preventDefault();
@@ -7096,7 +7304,7 @@
     if (tabButton) {
       detailTab = tabButton.dataset.detailTab;
       const scrollTop = window.scrollY;
-      render();
+      if (!updateDetailTab()) render();
       const root = document.querySelector(".detail-page");
       const activeTab = [...(root?.querySelectorAll("[data-detail-tab]") || [])].find(button => button.dataset.detailTab === detailTab);
       activeTab?.focus({ preventScroll: true });
@@ -7295,6 +7503,13 @@
     if (event.target?.matches?.("[data-setting-action=import]")) importPickerPending = true;
   }, true);
   document.addEventListener("change", event => {
+    if (!event.target.matches?.("[data-trash-pick], [data-trash-all]")) return;
+    if (event.target.matches("[data-trash-all]")) $$("[data-trash-pick]").forEach(box => { box.checked = event.target.checked; });
+    const count = $$("[data-trash-pick]:checked").length;
+    $$("[data-trash-bulk]").forEach(button => { button.disabled = !count; });
+    const all = $("[data-trash-all]"); if (all) all.checked = count > 0 && count === $$("[data-trash-pick]").length;
+  });
+  document.addEventListener("change", event => {
     const input = event.target;
     if (input.matches("[data-detail-cache-benchmark-page], [data-detail-cache-benchmark-mode], [data-detail-cache-benchmark-operation], [data-detail-cache-benchmark-passes], [data-detail-cache-benchmark-records], [data-detail-cache-benchmark-single-records], [data-detail-cache-benchmark-artwork-entries], [data-detail-cache-benchmark-transport], [data-detail-cache-benchmark-diagnostics]")) {
       if (input.matches("[data-detail-cache-benchmark-page]")) {
@@ -7440,7 +7655,7 @@
   document.addEventListener("input", event => {
     if (event.target.matches?.("[data-collection-search]")) {
       window.SplitAppPages.setCollectionSearch?.(event.target.dataset.collectionSearch, event.target.value);
-      render(); return;
+      clearTimeout(collectionSearchTimer); collectionSearchTimer = setTimeout(updateCollectionResults, 150); return;
     }
     if (event.target.matches?.("[data-setup-search]")) {
       setupState.query = event.target.value; setupRequest++; clearTimeout(setupSearchTimer);
@@ -7668,6 +7883,13 @@
   window.addEventListener("resize", syncBarHeight);
   try { const bar = document.querySelector(".bottom-bar"); if (bar && window.ResizeObserver) new ResizeObserver(syncBarHeight).observe(bar); } catch (_) {}
   syncBarHeight();
+  // Following a link also fires popstate; remember the tap so it animates forward and only real Back animates back.
+  let forwardTapAt = 0;
+  document.addEventListener("click", event => {
+    const link = event.target.closest?.('a[href^="#"]');
+    forwardTapAt = link && !link.matches('[data-back], .topbar-back, [aria-label^="Back"]') ? performance.now() : 0;
+  }, true);
+  const routeDirection = () => forwardTapAt && performance.now() - forwardTapAt < 600 ? "forward" : "back";
   function syncRouteFromHash() {
     if (page === "settings" && settingsGroup) scrollMemory.delete(scrollKey()); else rememberScroll();
     const [hashPath, hashQuery = ""] = location.hash.slice(1).split("?");
@@ -7691,7 +7913,7 @@
     page = next; achievementId = next === "achievements" ? route[1] || "" : ""; statusName = next === "status" ? decodeURIComponent(route[1] || "") : ""; settingsGroup = next === "settings" ? (route[1] === "manage-backups" ? "backups" : route[1] || null) : null;
     settingsParam = next === "settings" ? new URLSearchParams(hashQuery).get("id") || "" : "";
     statsSubpage = next === "statistics" && statsSections.includes(route[1]) ? normalizeStatsSection(route[1]) : "";
-    document.body.dataset.navDir = "back";
+    document.body.dataset.navDir = routeDirection();
     if (next === "details") { const id = detailIdFromQuery(hashQuery); if (id && id !== detailItemId) { detailItemId = id; detailPreview = null; detailData = null; detailError = ""; render(); syncPageNavigation(); loadDetails(); return; } }
     if (next === "statistics" && route[1] && !statsSubpage) historyPush(true);
     render(); syncPageNavigation(); restoreScroll();
@@ -7709,7 +7931,9 @@
     const rect = dialog.getBoundingClientRect();
     if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) closePopup(dialog);
   });
-  window.addEventListener("popstate", syncRouteFromHash);
+  // Going back to a hash fires popstate and then hashchange for the same address: render it once.
+  let poppedUrl = "";
+  window.addEventListener("popstate", () => { poppedUrl = location.href; syncRouteFromHash(); });
   // Android hardware back: close an open sheet, then step back through pages, then leave the app from Home.
   // Show the version that is actually installed (from the APK), not the one baked into app-config.js.
   window.Capacitor?.Plugins?.App?.getInfo?.().then(info => {
@@ -7725,7 +7949,7 @@
     if (page !== "series-watchlist" || settingsGroup) { if (window.history.length > 1) window.history.back(); else goto("series-watchlist"); return; }
     window.Capacitor.Plugins.App.exitApp?.();
   });
-  window.addEventListener("hashchange", syncRouteFromHash);
+  window.addEventListener("hashchange", () => { const handled = location.href === poppedUrl; poppedUrl = ""; if (!handled) syncRouteFromHash(); });
   window.addEventListener("storage", event => { if (event.key === storageKey) toast("Library changed in another tab."); });
   window.addEventListener("beforeunload", () => { flushPersist(); saveMetadataSyncState(); window.SplitAppBackend?.flushJournals?.(); });
   document.addEventListener("visibilitychange", () => {
@@ -7754,10 +7978,6 @@
     const item = itemById(event.detail?.id);
     if (item) persist({ ids: [item.id] });
   });
-  document.addEventListener("input", event => {
-    if (!event.target.matches("[data-log-search]")) return;
-    logQuery = event.target.value; clearTimeout(searchRenderTimer); searchRenderTimer = setTimeout(render, 120);
-  });
   document.addEventListener("change", event => {
     if (event.target.matches("[data-log-from]")) { if (settingsGroup === "history") historyFrom = event.target.value; else logFrom = event.target.value; render(); }
     else if (event.target.matches("[data-log-to]")) { if (settingsGroup === "history") historyTo = event.target.value; else logTo = event.target.value; render(); }
@@ -7775,7 +7995,8 @@
       if (!restored) return null; // nothing stored locally yet: the caller runs the full restore
       const nativeItems = Array.isArray(restored.items) ? restored.items.filter(item => isRecord(item) && item.id != null && String(item.id) !== "" && config.categories.some(category => category.key === item.category)) : items;
       const nativeHistory = Array.isArray(restored.history) ? restored.history.filter(isRecord) : history;
-      const nativePreferences = isRecord(restored.preferences) ? restored.preferences : {};
+      const storedPreferences = isRecord(restored.preferences) ? restored.preferences : {};
+      const nativePreferences = window.SplitAppBackend?.keepSecrets?.(storedPreferences, prefs) ?? storedPreferences;
       const migrateNativeAccentDefault = Number(nativePreferences.accentColorDefaultVersion) < 2;
       const nativeHasLegacyScores = nativeItems.some(item => Object.prototype.hasOwnProperty.call(item, "rating") || Object.values(item.episodeNotes || {}).some(note => Object.prototype.hasOwnProperty.call(note || {}, "rating")));
       const nativeHasLegacyPreferences = ["showRatings", "ratingFormat", "dashboardDensity", "font", "categoryColors", "showThumbnails", "showProgress", ...removedPreferenceKeys].some(key => Object.prototype.hasOwnProperty.call(nativePreferences, key)) || ["rating", "rating-desc", "highest-rated"].includes(nativePreferences.dashboardSort) || Boolean(nativePreferences.theme && !["system", "light", "dark", "amoled"].includes(nativePreferences.theme));
@@ -7864,6 +8085,7 @@
   });
   applyPreferences();
   render();
+  window.SplitAppCompanion?.init({ items: () => items, prefs: () => prefs, toast, save: () => { persist({ meta: true }); render(); } });
   if (!initialHashPath) historyPush(true);
   if (initialRoute[0] === "dashboard" || initialRoute[0] === "search") historyPush(true);
   if (legacyDashboardSettingsRoute) historyPush(true);
@@ -8076,7 +8298,7 @@
         if (!(await appConfirm(`Delete ${rows.length} title${rows.length === 1 ? "" : "s"} from your library? They stay in Recently deleted for 30 days.`, { title: "Delete titles", confirmLabel: "Delete", danger: true }))) return;
         if (prefs.backupBeforeDestructive) exportList({ silent: true });
         const ids = rows.map(item => item.id);
-        rows.forEach(item => moveToTrash(item));
+        if (!moveAllToTrash(rows)) return;
         recordLibraryChange("removed", `Deleted ${rows.length} title${rows.length === 1 ? "" : "s"}.`, ids);
         const gone = new Set(ids); items = items.filter(entry => !gone.has(entry.id)); itemIndexItems = null;
         await persist({ removed: ids, urgent: true }); exit(); render(); toast(`${rows.length} deleted.`);
@@ -8092,9 +8314,11 @@
       dialog.addEventListener("click", event => {
         if (event.target === dialog || event.target.closest("[data-status-cancel]")) { dialog.close(); dialog.remove(); return; }
         const pick = event.target.closest("[data-status-pick]"); if (!pick) return;
-        const name = pick.dataset.statusPick, now = Date.now();
-        rows.forEach(item => { if (item.status !== name) { item.status = name; item.updatedAt = now; } });
-        persist({ ids: rows.map(item => item.id) }); dialog.close(); dialog.remove(); render(); toast(`Status set to ${name}.`);
+        const name = pick.dataset.statusPick;
+        // The same rules as changing one title: history, movie progress, and statuses a title cannot take.
+        let skipped = 0;
+        rows.forEach(item => { setItemStatus(item, name); if (item.status !== name) skipped++; });
+        dialog.close(); dialog.remove(); render(); toast(skipped ? `Status set to ${name}. ${skipped} ${skipped === 1 ? "title" : "titles"} cannot take that status.` : `Status set to ${name}.`);
       });
       dialog.showModal();
     }
