@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/companion_widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+    <!-- The whole card is drawn by CompanionWidget at the widget's current size. -->
+    <ImageView
+        android:id="@+id/companion_widget_image"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="fitCenter" />
+</FrameLayout>
