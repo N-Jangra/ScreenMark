@@ -15,6 +15,7 @@ All notable changes are recorded here. The project follows [Keep a Changelog](ht
 - Recently deleted: Select all, bulk restore and bulk delete.
 - Loading placeholders for pages that are waiting for data, and motion for tab switches and search results.
 - Tests that run the storage code against a fake folder and database, and `scripts/device-sweep.js` checks for blank pictures and unwanted picture downloads, with an `--offline` option.
+- Metadata Sync and Refresh status show how many shows or movies are up to date out of the whole library, and list the titles that cannot sync with the reason.
 
 ### Changed
 
