@@ -33,3 +33,5 @@ Edit the relevant page template in `pages/`; use `app.js` for behavior and `comp
 ## Running and packaging
 
 Run `npm run serve` from the app root for a local browser preview. Browser preview uses local storage; Android uses the app-specific encrypted storage bridge with a local mirror. Run `npm run cap:sync` from the app root before building the APK; the source files are already inside Capacitor's `webDir`, so the command syncs them directly without a duplicate copy.
+
+`components/companion.js` (0.2.6) feeds App lock settings, release reminders, the home-screen widget and franchise grouping to the native Companion plugin.

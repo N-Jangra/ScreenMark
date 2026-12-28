@@ -95,3 +95,10 @@ Settings → Storage lists Storage health after Storage breakdown. The Image cac
 - Profile ⋯ → Refresh thumbnails opens a page that runs four steps: posters, episode stills, folder save and series art packs. It opens idle; Start, Pause, Resume and Stop control it.
 - Picture files are named `.image-<hash of source URL>` so a changed episode list never shifts them. Old `.image-N` files stay and are still read through `index.json`.
 - Art packs are written by one queue, one append or migrate at a time. Only series get a pack; movies keep a `.thumbnail` file.
+
+## Secrets, backups and widget data (0.2.6)
+
+- API keys and cookies are left out of the folder database and plain backups; password-protected transfers still carry them.
+- Folder restore reads `.json` and gzip-compressed `.json.gz` backups.
+- The widget keeps a small summary (status counts, monthly counts and up to four titles) in the app's private preferences. It is not shown while App lock is on.
+- Android system backup is off.
