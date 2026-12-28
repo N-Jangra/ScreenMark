@@ -850,8 +850,10 @@
           if (job.progressEpoch !== epoch) return;
           job.progressScheduled = false;
           clearTimeout(job.progressFallbackTimer);
+          // Stop early when the hits are slow to apply, so one batch never holds up a frame.
           let sent = 0;
-          while (job.progressQueue.length && sent < 16) {
+          const until = Date.now() + 12;
+          while (job.progressQueue.length && sent < 16 && (!sent || Date.now() < until)) {
             const progress = job.progressQueue.shift();
             try { job.onProgress?.(progress.key, progress.url ?? progress.blob, progress.size); } catch (_) {}
             sent++;

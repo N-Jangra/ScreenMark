@@ -15,7 +15,6 @@
   const collectionSearchValues = new Map();
   let collectionQueryKey = "";
   const watchlistDerivedCache = new Map();
-  const watchlistSectionCache = new Map();
   const watchlistEpisodeInfoCache = new WeakMap();
   const collectionSortCache = new Map();
   let collectionCacheItems = null, collectionCacheRevision, collectionCacheKey = "";
@@ -52,7 +51,7 @@
     const fallback = `<span class="profile-art-placeholder"><i data-lucide="clapperboard" aria-hidden="true"></i></span>`;
     const pendingLocal = !art && Boolean(remoteArtOf(item, landscape)), request = pendingLocal ? remoteArtOf(item, landscape) : "";
     if (imageMarkup && (art || request)) return imageMarkup(landscape ? null : item, art || request, `${item.title} cover`, fallback, landscape ? "profile-cover-image" : "profile-poster-image", null, item, true, localFetchScope);
-    return art ? `<img src="${esc(art)}" alt="${esc(item.title)} cover" loading="lazy" decoding="async" onerror="this.hidden=true">` : fallback;
+    return art ? `<img src="${esc(art)}" alt="${esc(item.title)} cover" loading="lazy" decoding="async" data-onerror="hide">` : fallback;
   };
   const posterButton = (item, esc, roles = {}, showProgress = false, imageMarkup = window.SplitAppImageMarkup, localFetchScope = "") => {
     const goal = item.category === "series" ? Number(item.goal) || Number(item.facts?.episodeCount) || 0 : Number(item.goal) || Number(item.facts?.runtimeMinutes) || 0;
@@ -92,7 +91,7 @@
     const fallback = `<span class="profile-art-placeholder"><i data-lucide="${landscape ? "image" : "clapperboard"}" aria-hidden="true"></i></span>`;
     if (!reference) return fallback;
     if (imageMarkup) return imageMarkup(item, reference, `${item.title} ${landscape ? "background" : "poster"}`, fallback, `profile-title-image${landscape ? " is-landscape" : ""}`, null, item, true, localFetchScope);
-    return local ? `<img src="${esc(local)}" alt="${esc(item.title)}" loading="lazy" decoding="async" onerror="this.remove()">` : fallback;
+    return local ? `<img src="${esc(local)}" alt="${esc(item.title)}" loading="lazy" decoding="async" data-onerror="remove">` : fallback;
   };
   const poolOf = (items, kind, source, prefs = {}) => ["none", "custom"].includes(source) || isPickedSource(source) ? [] : items.filter(item => imageOf(item, kind) && ({
     both: true, series: item.category === "series", movies: item.category === "movie", favorites: item.favorite,
@@ -170,7 +169,7 @@
         const fallback = `<span class="profile-art-placeholder"><i data-lucide="user-round" aria-hidden="true"></i></span>`;
         const image = imageMarkup
           ? imageMarkup(item, request, `${item.title} profile photo`, fallback, "profile-avatar-image", null, item, true, localFetchScope)
-          : `<img src="${esc(request).replace(/'/g, "%27")}" alt="" loading="lazy" decoding="async" onerror="this.hidden=true;if(this.nextElementSibling)this.nextElementSibling.hidden=false">${fallback.replace("<span", "<span hidden")}`;
+          : `<img src="${esc(request).replace(/'/g, "%27")}" alt="" loading="lazy" decoding="async" data-onerror="show-next">${fallback.replace("<span", "<span hidden")}`;
         return `<span class="avatar-img profile-avatar-crop" role="img" aria-label="${esc(item.title)}" style="${cropStyle("avatar", prefs)}">${image}</span>`;
       }
     }
@@ -202,7 +201,7 @@
       if (browsing) {
         let index = 0;
         const groups = candidatesOf(browsing, kind);
-        const body = groups.length ? groups.map(row => `<h4>${esc(row.title)} <small>${row.images.length}</small></h4><div class="profile-pick-grid ${/background|screenshot|image|still|banner/i.test(row.title) || (landscape && row.title !== "Posters & thumbnails") ? "cover" : kind}">${row.images.map(image => { const at = index++, selected = chosenId === String(browsing.id) && chosenImage === image.value; return `<button type="button" class="profile-pick-tile${selected ? " selected" : ""}" data-cover-image="${kind}" data-id="${esc(browsing.id)}" data-index="${at}" aria-label="Adjust ${esc(image.label)}" aria-pressed="${selected}"><img src="${esc(image.src)}" alt="" loading="lazy" decoding="async" onerror="this.closest('button').hidden=true"></button>`; }).join("")}</div>`).join("") : browseLoading[kind] === String(browsing.id) ? `<p class="profile-cover-hint" role="status">Loading saved images from this device…</p>` : `<p class="profile-cover-hint">No saved image copy is linked for ${esc(browsing.title)}. This picker only reads artwork already stored on this device.</p>`;
+        const body = groups.length ? groups.map(row => `<h4>${esc(row.title)} <small>${row.images.length}</small></h4><div class="profile-pick-grid ${/background|screenshot|image|still|banner/i.test(row.title) || (landscape && row.title !== "Posters & thumbnails") ? "cover" : kind}">${row.images.map(image => { const at = index++, selected = chosenId === String(browsing.id) && chosenImage === image.value; return `<button type="button" class="profile-pick-tile${selected ? " selected" : ""}" data-cover-image="${kind}" data-id="${esc(browsing.id)}" data-index="${at}" aria-label="Adjust ${esc(image.label)}" aria-pressed="${selected}"><img src="${esc(image.src)}" alt="" loading="lazy" decoding="async" data-onerror="hide-button"></button>`; }).join("")}</div>`).join("") : browseLoading[kind] === String(browsing.id) ? `<p class="profile-cover-hint" role="status">Loading saved images from this device…</p>` : `<p class="profile-cover-hint">No saved image copy is linked for ${esc(browsing.title)}. This picker only reads artwork already stored on this device.</p>`;
         return `<section class="profile-cover-library"><div class="profile-pick-head"><button type="button" class="profile-cover-remove" data-cover-back="${kind}"><i data-lucide="chevron-left" aria-hidden="true"></i><span>Titles</span></button><strong>${esc(browsing.title)}</strong></div><p class="profile-cover-hint">Tap a ${noun} to adjust its position before saving.</p>${body}</section>`;
       }
       const listKey = `${kind}:${source}`;
@@ -285,6 +284,8 @@
       profileSections.push(["movie-favorites", "Movie favorites", `<section class="profile-shelf" data-profile-section="movie-favorites">${sectionHeader("♥ Movie favorites", "movie-favorites", favoriteMovies.length)}${favoriteMovies.length ? `<div class="profile-poster-rail">${favoriteMovies.slice(0, 5).map(item => posterButton(item, esc, roles, false, localImageMarkup, "profile")).join("")}</div>` : `<button type="button" class="profile-favorite-empty" data-go="movie-favorites"><span class="profile-favorite-plus" aria-hidden="true">+</span><span>Add movie favorites</span></button>`}</section>`]);
     }
     [...new Set(Object.values(statusOptions.custom || {}).flat())].forEach(name => { const rows = items.filter(item => item.status === name).sort((a, b) => stampOf(b) - stampOf(a)); profileSections.push([`status-${name}`, name, `<section class="profile-shelf" data-profile-section="status-${esc(name)}">${sectionHeader(esc(name), `status/${encodeURIComponent(name)}`, rows.length)}${rows.length ? `<div class="profile-poster-rail">${rows.slice(0, 5).map(item => posterButton(item, esc, roles, true, imageMarkup)).join("")}</div>` : `<p class="profile-no-badges">Nothing marked ${esc(name)} yet.</p>`}</section>`]); });
+    const franchiseRows = window.SplitAppCompanion?.franchises(items) || [];
+    if (franchiseRows.length) profileSections.push(["franchises", "Franchises", `<section class="profile-shelf" data-profile-section="franchises"><header class="profile-section-heading"><h2>Franchises</h2></header>${franchiseRows.slice(0, 20).map(row => `<h3 class="franchise-name">${esc(row.name)} <small>${row.done} of ${row.items.length} completed</small></h3><div class="profile-poster-rail">${row.items.slice(0, 20).map(item => posterButton(item, esc, roles, false, localImageMarkup, "profile")).join("")}</div>`).join("")}</section>`]);
     let profileOrder = []; try { profileOrder = JSON.parse(localStorage.getItem("screenmark_profile_section_order") || "[]"); } catch (_) {}
     profileSections.sort((a, b) => { const ai = profileOrder.indexOf(a[0]), bi = profileOrder.indexOf(b[0]); return (ai < 0 ? 999 : ai) - (bi < 0 ? 999 : bi); });
     let hiddenKeys = []; try { hiddenKeys = JSON.parse(localStorage.getItem("screenmark_profile_hidden_sections") || "[]"); } catch (_) {}
@@ -292,7 +293,7 @@
     const reorderSheet = `<dialog class="profile-reorder-dialog" id="profile-reorder-dialog" aria-label="Reorder profile sections"><header><strong>Reorder profile</strong><button type="button" data-profile-reorder-close aria-label="Done reordering">Done</button></header><p>Use the arrows to change the order and the eye to hide or show a section on your profile.</p><nav>${profileSections.map(([key, label], index) => `<div class="profile-reorder-row" data-order-key="${key}"><span class="profile-reorder-count">${index + 1}</span><strong>${label}</strong><span class="profile-reorder-arrows"><button type="button" class="profile-eye-toggle" data-section-eye aria-pressed="${hiddenKeys.includes(key)}" aria-label="${hiddenKeys.includes(key) ? "Show" : "Hide"} ${label} on profile"><i data-lucide="${hiddenKeys.includes(key) ? "eye-off" : "eye"}" aria-hidden="true"></i></button><button type="button" data-order-move="up" aria-label="Move ${label} up"${index === 0 ? " disabled" : ""}><i data-lucide="chevron-up" aria-hidden="true"></i></button><button type="button" data-order-move="down" aria-label="Move ${label} down"${index === profileSections.length - 1 ? " disabled" : ""}><i data-lucide="chevron-down" aria-hidden="true"></i></button></span></div>`).join("")}</nav></dialog>`;
     const heroCover = cover ? coverMarkup(cover, esc, true, localImageMarkup, pickedSrc(cover, "cover", context.prefs || {}), "profile") : `<span class="profile-cover-empty"></span>`;
     const avatar = avatarMarkup(esc, items, context.prefs || {}, localImageMarkup, "profile");
-    return `<section class="profile-page"><section class="profile-hero"><div class="profile-cover"><div class="profile-cover-crop" style="${cropStyle("cover", context.prefs || {})}">${heroCover}</div><span class="profile-cover-shade"></span></div><button type="button" class="profile-overflow-trigger" aria-label="More profile options" data-open-profile-menu><i data-lucide="ellipsis" aria-hidden="true"></i></button><div class="profile-identity"><span class="profile-avatar-wrap"><span class="profile-avatar">${avatar}</span><a class="profile-avatar-edit" href="#profile-cover" aria-label="Edit profile photo and cover"><i data-lucide="pencil" aria-hidden="true"></i></a></span><button type="button" class="profile-add-manual" data-profile-add><i data-lucide="plus" aria-hidden="true"></i><span>Add manually</span></button></div></section><dialog class="profile-options-dialog" id="profile-options-dialog" aria-label="Profile options"><header><strong>Profile options</strong><button type="button" data-profile-menu-close aria-label="Close options">×</button></header><nav><button type="button" data-profile-refresh-thumbnails><i data-lucide="refresh-cw" aria-hidden="true"></i><span>Refresh thumbnails</span></button><button type="button" data-profile-reorder-open><i data-lucide="list-ordered" aria-hidden="true"></i><span>Reorder profile sections</span></button><a href="#achievements"><i data-lucide="award" aria-hidden="true"></i><span>Achievements</span></a><a href="#setup"><i data-lucide="wand-sparkles" aria-hidden="true"></i><span>Quick setup</span></a><a href="#settings/metadata-sources"><i data-lucide="database" aria-hidden="true"></i><span>Sources</span></a><a href="#settings"><i data-lucide="settings" aria-hidden="true"></i><span>Settings</span></a><a href="#settings/app-info"><i data-lucide="circle-help" aria-hidden="true"></i><span>About</span></a></nav></dialog>${reorderSheet}<div class="profile-reorder-sections" data-profile-sections>${profileSectionMarkup}</div>${items.length ? "" : empty}</section>`;
+    return `<section class="profile-page"><section class="profile-hero"><div class="profile-cover"><div class="profile-cover-crop" style="${cropStyle("cover", context.prefs || {})}">${heroCover}</div><span class="profile-cover-shade"></span></div><button type="button" class="profile-overflow-trigger" aria-label="More profile options" data-open-profile-menu><i data-lucide="ellipsis" aria-hidden="true"></i></button><div class="profile-identity"><span class="profile-avatar-wrap"><span class="profile-avatar">${avatar}</span><a class="profile-avatar-edit" href="#profile-cover" aria-label="Edit profile photo and cover"><i data-lucide="pencil" aria-hidden="true"></i></a></span><button type="button" class="profile-add-manual" data-profile-add><i data-lucide="plus" aria-hidden="true"></i><span>Add manually</span></button></div></section><dialog class="profile-options-dialog" id="profile-options-dialog" aria-label="Profile options"><header><strong>Profile options</strong><button type="button" data-profile-menu-close aria-label="Close options">×</button></header><nav><button type="button" data-profile-refresh-thumbnails><i data-lucide="refresh-cw" aria-hidden="true"></i><span>Refresh thumbnails</span></button><button type="button" data-profile-reorder-open><i data-lucide="list-ordered" aria-hidden="true"></i><span>Reorder profile sections</span></button><a href="#achievements"><i data-lucide="award" aria-hidden="true"></i><span>Achievements</span></a><a href="#setup"><i data-lucide="wand-sparkles" aria-hidden="true"></i><span>Quick setup</span></a><a href="#settings/metadata-sources"><i data-lucide="database" aria-hidden="true"></i><span>Sources</span></a><a href="#settings"><i data-lucide="settings" aria-hidden="true"></i><span>Settings</span></a><a href="#settings/app-info"><i data-lucide="circle-help" aria-hidden="true"></i><span>About</span></a><a href="#settings/updates"><i data-lucide="download" aria-hidden="true"></i><span>Check for updates</span></a></nav></dialog>${reorderSheet}<div class="profile-reorder-sections" data-profile-sections>${profileSectionMarkup}</div>${items.length ? "" : empty}</section>`;
   }
 
   function collectionPage(context, kind, favorites = false) {
@@ -424,13 +425,13 @@
     const allowDirectImage = source => Boolean(source) && (!localOnly || !/^https?:\/\//i.test(String(source)));
     const art = imageMarkup
       ? imageMarkup(item, thumb, "", fallback, "", episode, item, localOnly, localFetchScope)
-      : allowDirectImage(thumb) ? `<img src="${esc(thumb)}" alt="" loading="lazy" decoding="async" onerror="this.hidden=true">` : fallback;
+      : allowDirectImage(thumb) ? `<img src="${esc(thumb)}" alt="" loading="lazy" decoding="async" data-onerror="hide">` : fallback;
     if (view === "posters" || view === "large") {
       const progressInfo = episodeProgress;
       const posterThumb = item.customCover || item.localThumbnailData || item.localPortraitData || item.image || "";
       const posterArt = imageMarkup
         ? imageMarkup(item, posterThumb, `${item.title} poster`, fallback, "", null, item, localOnly, localFetchScope)
-        : allowDirectImage(posterThumb) ? `<img src="${esc(posterThumb)}" alt="${esc(item.title)} poster" loading="lazy" decoding="async" onerror="this.hidden=true">` : fallback;
+        : allowDirectImage(posterThumb) ? `<img src="${esc(posterThumb)}" alt="${esc(item.title)} poster" loading="lazy" decoding="async" data-onerror="hide">` : fallback;
       const total = Number(progressInfo?.total) || Number(item.goal) || (isMovie ? Number(item.facts?.runtimeMinutes) : 0) || 0;
       const trackedDone = Math.max(Number(progressInfo?.done) || 0, Number(item.progress) || 0, watchedIds.size);
       const done = total ? Math.min(total, trackedDone) : trackedDone;
@@ -447,7 +448,7 @@
       const topLabel = upcoming ? daysUntil(airdate).toUpperCase() : `NEXT · ${code.replace(" | ", " · ")}`;
       const subtitle = upcoming ? (isMovie ? "Movie release" : title) : (isMovie ? "Ready to watch" : `${title} · ${done}/${total || "?"} watched`);
       const cardArt = landscape
-        ? (imageMarkup ? imageMarkup(null, landscape, "", fallback, "watchlist-landscape-image", null, item, localOnly, localFetchScope) : allowDirectImage(landscape) ? `<img src="${esc(landscape)}" alt="" loading="lazy" decoding="async" onerror="this.hidden=true">` : fallback)
+        ? (imageMarkup ? imageMarkup(null, landscape, "", fallback, "watchlist-landscape-image", null, item, localOnly, localFetchScope) : allowDirectImage(landscape) ? `<img src="${esc(landscape)}" alt="" loading="lazy" decoding="async" data-onerror="hide">` : fallback)
         : art;
       return `<article class="watchlist-card is-card-view${upcoming ? " is-upcoming" : ""}" data-watchlist-root="${esc(item.id)}" ${cardOpen}><div class="watchlist-card-art">${cardArt}</div><div class="watchlist-card-shade"></div><div class="watchlist-card-top"><span>${esc(topLabel)}</span>${!isMovie && !upcoming ? `<small>${remainingEpisodes} eps left</small>` : ""}</div><div class="watchlist-card-copy"><strong>${esc(item.title)}</strong><span>${esc(subtitle)}</span></div>${check}<span class="watchlist-card-progress"><i style="width:${percent}%"></i></span></article>`;
     }
@@ -522,8 +523,9 @@
         appendSection("Upcoming movies", upcoming, item => watchlistCard({ item, episode: { season: 0, number: 0, title: item.releaseDate || item.year || "Upcoming", image: item.localThumbnailData || item.localPortraitData || item.customCover || item.image || "", airdate: item.releaseDate || item.year || "" }, esc, roles, imageMarkup, upcoming: true, view: watchlistView, localFetchScope: "movie-watchlist" }));
       }
     } else {
-      const sectionsKey = cacheKey ? `${cacheKey}|${Math.floor(Date.now() / 60000)}` : "";
-      let groups = sectionsKey ? watchlistSectionCache.get(sectionsKey) : null;
+      // Kept on `derived`, so groups built from an earlier list (the empty one painted before the library loads) die with it.
+      const minute = Math.floor(Date.now() / 60000);
+      let groups = derived.minute === minute ? derived.groups : null;
       if (!groups) {
         const rows = category === "series" ? relevant.map(item => ({ item, info: derived.episodeInfoByItem.get(item) || null })).filter(row => row.info?.next && episodeAirTime(row.info.next) <= Date.now() && !isDone(row.item, roles)) : relevant.filter(item => !isDone(item, roles) && (watchlistStatus(item, roles) || activeStatus(item, roles) || holdStatus(item, roles)));
         const started = category === "series"
@@ -540,9 +542,7 @@
         const notStarted = [...queued, ...onHold].sort((a, b) => stampOf(itemOf(b)) - stampOf(itemOf(a))).slice(0, 30);
         const watching = [...current].sort((a, b) => progressOf(itemOf(b)).touched - progressOf(itemOf(a)).touched).slice(0, 50);
         groups = { rows, started, queued, stale, current, onHold, notStarted, watching };
-        if (sectionsKey) setBounded(watchlistSectionCache, sectionsKey, groups, 8);
-      } else {
-        watchlistSectionCache.delete(sectionsKey); watchlistSectionCache.set(sectionsKey, groups);
+        derived.groups = groups; derived.minute = minute;
       }
       const { rows, started, queued, stale, current, onHold, notStarted, watching } = groups;
       const asCard = row => category === "series" ? watchlistCard({ item: row.item, episode: row.info.next, esc, roles, imageMarkup, view: watchlistView, localFetchScope: "series-watchlist", progressInfo: row.info }) : watchlistCard({ item: row, episode: { title: "Ready to watch", image: row.localThumbnailData || row.customCover || row.image || "" }, esc, roles, imageMarkup, view: watchlistView, localFetchScope: "movie-watchlist" });
@@ -569,7 +569,7 @@
   window.SplitAppPages.setCollectionSearch = (key, value) => { setBounded(collectionSearchValues, String(key), String(value || ""), 24); return true; };
   window.SplitAppPages.loadMoreWatchlist = key => { const id = String(key); setBounded(watchlistVisible, id, (watchlistVisible.get(id) || WATCHLIST_BATCH) + WATCHLIST_BATCH, 24); return true; };
 
-  window.SplitAppPages.virtualGrid = id => { const source = virtualSources.get(id); return source ? { count: source.count, tile: source.tile } : null; };
+  window.SplitAppPages.virtualGrid = id => { const source = virtualSources.get(id); return source ? { count: source.count, tile: source.tile, key: source.key } : null; };
   window.SplitAppPages.profile = profilePage;
   window.SplitAppPages.status = context => {
     isLocalImageUrlAvailable = context.isLocalImageUrlAvailable || (() => true);

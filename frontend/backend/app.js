@@ -69,6 +69,29 @@
   }
   // Compact in-memory details switch on at this many titles. Off (Infinity) unless set: localStorage `<app>_slim_min`.
   const slimMinItems = () => { try { const value = Number(localStorage.getItem(`${storageKey}_slim_min`)); return value > 0 ? value : Infinity; } catch (_) { return Infinity; } };
+  // API keys and source cookies belong to this device: they are left out of the folder database and plain backups.
+  // Only the password-protected transfer carries them.
+  function withoutSecrets(preferences) {
+    const copy = { ...(preferences || {}) };
+    delete copy.apiKeys;
+    if (copy.sourceOptions) copy.sourceOptions = Object.fromEntries(Object.entries(copy.sourceOptions).map(([key, { cookies, ...rest } = {}]) => [key, rest]));
+    if (Array.isArray(copy.customSources)) copy.customSources = copy.customSources.map(({ apiKey, ...rest }) => rest);
+    return copy;
+  }
+  // Loading preferences that were saved without secrets must not wipe the ones this device already has.
+  function keepSecrets(incoming, current) {
+    if (!incoming || "apiKeys" in incoming) return incoming;
+    const merged = { ...incoming, apiKeys: { ...(current?.apiKeys || {}) } };
+    const options = { ...(incoming.sourceOptions || {}) };
+    for (const [key, value] of Object.entries(current?.sourceOptions || {})) if (value?.cookies) options[key] = { cookies: value.cookies, ...options[key] };
+    merged.sourceOptions = options;
+    if (Array.isArray(incoming.customSources)) merged.customSources = incoming.customSources.map(row => {
+      const apiKey = (current?.customSources || []).find(known => known.id === row.id)?.apiKey;
+      return apiKey ? { apiKey, ...row } : row;
+    });
+    return merged;
+  }
+
   const itemSnapshots = new Map(); // id -> compact fingerprint (never retain a second copy of every metadata record)
   const itemDetailsRefs = new Map(); // detect cachedDetails replacement before records cross into the IDB worker
   let activeFolderUri = "";
@@ -228,7 +251,8 @@
       }
       if (Array.isArray(copy.cachedDetails.fields)) copy.cachedDetails.fields = copy.cachedDetails.fields.filter(field => !/^cast|^actors?$/i.test(String(field?.label || "").trim()));
     }
-    if (!includeImageData && /^data:image\//i.test(copy.image || "")) copy.image = "";
+    // A cover the user uploaded has no other copy, so it stays in the database.
+    if (!includeImageData && /^data:image\//i.test(item.image || "")) copy.image = item.uploadedCover ? item.image : "";
     return copy;
   }
 
@@ -448,7 +472,7 @@
     return {
       items: Array.isArray(data.items) ? data.items.map(portableItem) : [],
       history: Array.isArray(data.history) ? data.history : [],
-      preferences: data.preferences && typeof data.preferences === "object" ? data.preferences : {}
+      preferences: withoutSecrets(data.preferences && typeof data.preferences === "object" ? data.preferences : {})
     };
   }
 
@@ -1232,6 +1256,33 @@
     return null;
   }
 
+  // Hashing one title's artwork can take tens of milliseconds; not while a finger is moving the page.
+  let lastInputAt = 0;
+  ["touchstart", "touchmove", "wheel", "scroll"].forEach(type => window.addEventListener?.(type, () => { lastInputAt = Date.now(); }, { passive: true, capture: true }));
+  const waitForQuietInput = async () => { while (Date.now() - lastInputAt < 600) await new Promise(resolve => setTimeout(resolve, 200)); };
+  async function removeItemFolders(ids, uri) {
+    const plugin = window.Capacitor?.Plugins?.BackupFolder;
+    if (!uri || !plugin?.listFiles || !plugin?.deleteFile) return;
+    const list = async target => ((await plugin.listFiles({ uri: target }))?.files || []).filter(file => file.uri);
+    const names = new Set(ids.map(id => itemDirectoryName({ id })));
+    const tree = (await list(uri)).find(file => file.name === folderTreeName);
+    if (!tree) return;
+    // Only folders carrying a title index are touched, so a user's own files stay.
+    const remove = async folder => {
+      const files = await list(folder.uri);
+      if (!files.some(file => file.name === "index.json")) return;
+      for (const file of files) await plugin.deleteFile({ uri: file.uri });
+      await plugin.deleteFile({ uri: folder.uri });
+      invalidateGamesIndex();
+    };
+    for (const directory of (await list(tree.uri)).filter(file => ["movies", "series", "shows", "titles"].includes(file.name))) {
+      for (const child of await list(directory.uri)) {
+        if (names.has(child.name)) await remove(child); // the older category/title layout
+        else for (const folder of await list(child.uri)) if (names.has(folder.name)) await remove(folder);
+      }
+    }
+  }
+
   async function syncFolderTree(payload, uri, { preserveUnlisted = false, localOnlyArtwork = false, targetItemOnly = false, seriesPackOnly = false, onProgress } = {}) {
     const plugin = window.Capacitor?.Plugins?.BackupFolder;
     if (!uri || !plugin?.writeNestedFile || !plugin?.writeNestedBinaryFile) return;
@@ -1400,7 +1451,7 @@
         if (destinationItem && cachedImages?.fingerprint === imageHash && hasCompleteArtworkRefs(cachedImages.files, candidates) && await cacheFilesExist(cachedImages.files)) {
           localImageFiles.push(...cachedImages.files);
           cachedImages.files.forEach(file => usedFileNames.add(file.fileName));
-        } else if (destinationItem && item.localImageFingerprint === imageHash && hasCompleteArtworkRefs(item.localImageFiles, candidates) && cacheFilesExist(item.localImageFiles)) {
+        } else if (destinationItem && item.localImageFingerprint === imageHash && hasCompleteArtworkRefs(item.localImageFiles, candidates) && await cacheFilesExist(item.localImageFiles)) {
           localImageFiles.push(...item.localImageFiles);
           item.localImageFiles.forEach(file => usedFileNames.add(file.fileName));
         } else if (!destinationItem && legacyItem && item.localImageFiles?.length && plugin.readBinaryFile) {
@@ -1540,6 +1591,7 @@
       while (itemQueueIndex < itemQueue.length) {
         if (batch++ % 6 === 0) await idle();
         while (localOnlyArtwork && activeFolderSnapshots > 0) await new Promise(resolve => setTimeout(resolve, 1500));
+        await waitForQuietInput();
         if (itemQueueIndex >= itemQueue.length) return;
         await syncItem(itemQueue[itemQueueIndex++]);
       }
@@ -1640,12 +1692,12 @@
       try { allHashes = JSON.parse(localStorage.getItem(folderItemHashKey) || "{}"); } catch (_) {}
       if (!allHashes || typeof allHashes !== "object") allHashes = {};
       allHashes[uri] = hashes;
-      localStorage.setItem(folderItemHashKey, JSON.stringify(allHashes));
+      try { localStorage.setItem(folderItemHashKey, JSON.stringify(allHashes)); } catch (_) {}
       let allImageHashes = {};
       try { allImageHashes = JSON.parse(localStorage.getItem(folderImageHashKey) || "{}"); } catch (_) {}
       if (!allImageHashes || typeof allImageHashes !== "object") allImageHashes = {};
       allImageHashes[uri] = imageHashes;
-      localStorage.setItem(folderImageHashKey, JSON.stringify(allImageHashes));
+      try { localStorage.setItem(folderImageHashKey, JSON.stringify(allImageHashes)); } catch (_) {}
     }
     if (!targetItemOnly && !preserveUnlisted && syncedIds.size === pendingItems.length) {
       try {
@@ -2019,7 +2071,7 @@
         await new Promise(resolve => setTimeout(resolve, 0));
       }
       const history = Array.isArray(payload.history) ? payload.history : [], preferences = payload.preferences && typeof payload.preferences === "object" ? payload.preferences : {};
-      buffer += `],"history":${JSON.stringify(history)},"preferences":${JSON.stringify(preferences)}}`;
+      buffer += `],"history":${JSON.stringify(history)},"preferences":${JSON.stringify(withoutSecrets(preferences))}}`;
       await write(buffer);
     } finally { await Promise.all(opened.map(target => plugin.closeFolderStream({ id: target.id }).catch(() => {}))); }
     if (atomic) await Promise.all(targets.map(target => plugin.renameFolderFile({ uri, dirPath: target.dirPath, fromName: target.fileName, toName: target.finalName })));
@@ -2112,7 +2164,7 @@
           await next.snapshotWrite;
           if (next.syncTree) await syncFolderTree(next.payload, next.uri);
           if (next.backup) await writeFolderBackup(next.payload, next.uri, next.plugin);
-          if (activeFolderUri === next.uri) writeMirror(idbHealthy ? { items: [], history: next.payload.history || [], preferences: next.payload.preferences || {} } : portableData(next.payload));
+          if (activeFolderUri === next.uri) writeMirror(idbHealthy ? { items: [], history: next.payload.history || [], preferences: next.payload.preferences || {} } : { ...portableData(next.payload), preferences: next.payload.preferences });
         } catch (error) { console.warn("Could not finish syncing ScreenMark data to the selected folder", error); }
       }
     });
@@ -2124,15 +2176,17 @@
   }
 
   async function writeFolderBackup(payload, uri, plugin) {
-    if (payload.preferences?.backupSchedule !== "daily" || !plugin?.exportTarArchive) return;
+    // An emptied library never becomes an archive: it could push a good one out of retention.
+    if (payload.preferences?.backupSchedule !== "daily" || !plugin?.exportTarArchive || !payload.items?.length) return;
     let hashes = {};
     try { hashes = JSON.parse(localStorage.getItem(folderArchiveHashKey) || "{}"); } catch (_) {}
     if (!hashes || typeof hashes !== "object") hashes = {};
     const now = new Date();
     const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-    const fingerprint = folderArchiveFingerprint(payload);
     const datedHashes = hashes[uri] && typeof hashes[uri] === "object" ? hashes[uri] : {};
-    if (datedHashes[date] === fingerprint) return;
+    // One archive a day; checked before fingerprinting so later saves cost nothing.
+    if (datedHashes[date]) return;
+    const fingerprint = folderArchiveFingerprint(payload);
     const prefix = `${app.key}_backup_`;
     const tarFileName = `${prefix}${date}.tar`;
     await plugin.exportTarArchive({
@@ -2142,7 +2196,7 @@
       extraJsonFileName: databaseFileName
     });
     hashes[uri] = { ...datedHashes, [date]: fingerprint };
-    localStorage.setItem(folderArchiveHashKey, JSON.stringify(hashes));
+    try { localStorage.setItem(folderArchiveHashKey, JSON.stringify(hashes)); } catch (_) {}
 
     const retention = Math.max(1, Number(payload.preferences?.backupRetention) || 10);
     try {
@@ -2251,7 +2305,7 @@
         if (fields.some(key => JSON.stringify(remote[key]) !== JSON.stringify(local[key]))) return true;
         return (Number(remote.cachedDetails?.fetchedAt) || 0) > (Number(local.cachedDetails?.fetchedAt) || 0);
       }) || JSON.stringify(folderData.history || []) !== JSON.stringify(data.history || [])
-        || JSON.stringify(folderData.preferences || {}) !== JSON.stringify(data.preferences || {});
+        || JSON.stringify(withoutSecrets(folderData.preferences)) !== JSON.stringify(withoutSecrets(data.preferences));
     }
     // The selected folder is the portable source of truth when it already has
     // a ScreenMark database. Otherwise migrate this device's existing data into it.
@@ -2285,7 +2339,7 @@
       data = {
         items: [...byId.values()],
         history,
-        preferences: folderData.fromItemTree ? { ...data.preferences, ...folderData.preferences } : folderData.preferences
+        preferences: folderData.fromItemTree ? { ...data.preferences, ...folderData.preferences } : keepSecrets(folderData.preferences, data.preferences)
       };
     }
     // database.json already carries every game's artwork refs; walking ~1500 game folders over the
@@ -2338,7 +2392,8 @@
   }
   function scheduleFolderWrite(getPayload, count, urgent, options = {}) {
     if (!activeFolderUri) return Promise.resolve();
-    folderLatest = { getPayload, syncTree: options.syncTree !== false, backup: options.backup !== false };
+    // A later light save must not cancel the tree sync or archive an earlier pending one asked for.
+    folderLatest = { getPayload, syncTree: options.syncTree !== false || Boolean(folderLatest?.syncTree), backup: options.backup !== false || Boolean(folderLatest?.backup) };
     const delay = options.background ? Math.max(folderDelayMs, 30000) : adaptiveFolderDelay(folderDelayMs);
     // Background metadata refreshes already commit each title to IndexedDB and
     // the encrypted snapshot. Rewriting the selected-folder database for every
@@ -2411,7 +2466,8 @@
       const stored = activeFolderUri ? portableItem(item) : browserData({ items: [item] }).items[0];
       await window.SplitAppIDB.saveSome({ changed: [stored], history: data.history, preferences: data.preferences });
       writeMirror({ items: [], history: data.history, preferences: data.preferences });
-      const folderWrite = scheduleFolderWrite(() => ({ items: state.liveItems || [item], history: data.history, preferences: data.preferences }), state.itemCount ?? itemIds.size, false, { syncTree: false, backup: false, background: true });
+      // Without the whole library there is nothing safe to write: database.json would hold only this title.
+      const folderWrite = !state.liveItems ? Promise.resolve() : scheduleFolderWrite(() => ({ items: state.liveItems, history: data.history, preferences: data.preferences }), state.itemCount ?? itemIds.size, false, { syncTree: false, backup: false, background: true });
       const snapshotWrite = appSnapshotQueue.then(async () => {
         const plugin = window.Capacitor?.Plugins?.EncryptedStore;
         if (!plugin?.setItem || !plugin?.setMeta) return;
@@ -2442,11 +2498,15 @@
       () => ({ items: payload.live, history: payload.history, preferences: payload.preferences }),
       payload.count,
       payload.urgent || payload.removedIds.length > 0,
-      // Destructive changes already use the explicit "Backup before changes"
-      // export. Running the daily TAR fingerprint here hashes every title on
-      // the UI thread on each deletion and can make the whole app unresponsive.
-      { syncTree: payload.removedIds.length > 0, backup: false, background: payload.backgroundMirror }
+      // Deletions use the "Backup before changes" export instead, so they never
+      // become the day's archive. Other saves write it at most once a day.
+      { syncTree: false, backup: !payload.removedIds.length, background: payload.backgroundMirror }
     );
+    // A removal only has to delete those titles' folders, not walk the whole tree again.
+    if (payload.removedIds.length && activeFolderUri) {
+      const uri = activeFolderUri, ids = [...payload.removedIds];
+      folderWriteQueue = folderWriteQueue.then(() => removeItemFolders(ids, uri)).catch(error => console.warn("Could not remove deleted title folders", error));
+    }
     const writeNativeSnapshots = async () => {
       const plugin = window.Capacitor?.Plugins?.EncryptedStore;
       if (plugin?.setItem && plugin?.setMeta) {
@@ -2580,14 +2640,14 @@
     return { ...portableItem(item, { includeImageData: true }), backupRef: backupRefOf(item), ...(Object.keys(transferImages).length ? { transferImages } : {}) };
   }
   const backupIndex = items => items.map(item => backupRefOf(item));
-  async function exportLibrary({ items, history, preferences }, { mode = "ask", onProgress, password = "" } = {}) {
+  async function exportLibrary({ items, history, preferences }, { mode = "ask", onProgress, password = "", label = "" } = {}) {
     const plugin = window.Capacitor?.Plugins?.BackupFolder;
     const sharePlugin = window.Capacitor?.Plugins?.ShareIntent;
     // Backups are gzip-compressed (about 10x smaller) when the WebView can compress; the importer opens both forms.
     const gzip = typeof CompressionStream === "function" && typeof TextEncoder === "function";
     const encrypted = Boolean(password);
     if (encrypted && (!gzip || !window.SplitAppTransferCrypto)) throw new Error("Password-protected transfers are not supported by this Android WebView.");
-    const fileName = encrypted ? `${app.key}-transfer-${new Date().toISOString().slice(0, 10)}.sqx` : `${app.key}-backup-${new Date().toISOString().slice(0, 10)}.json${gzip ? ".gz" : ""}`;
+    const fileName = encrypted ? `${app.key}-transfer-${new Date().toISOString().slice(0, 10)}.sqx` : `${app.key}-backup-${label ? `${label}-` : ""}${new Date().toISOString().slice(0, 10)}.json${gzip ? ".gz" : ""}`;
     const sharing = mode === "share";
     if (sharing && !encrypted) throw new Error("Sharing a transfer requires a password-protected file.");
     if (sharing ? !sharePlugin?.beginFile || !sharePlugin?.appendFileChunk || !sharePlugin?.shareChunkedFile : !plugin?.writeDocumentChunk) throw new Error("This build cannot export files. Update the app.");
@@ -2666,7 +2726,7 @@
         // transactions or hold the UI thread in a long run of title work.
         await new Promise(resolve => setTimeout(resolve, 0));
       }
-      buffer += `],"history":${JSON.stringify(history || [])},"preferences":${JSON.stringify(preferences || {})},"profileImages":${JSON.stringify(profileImages)}}`;
+      buffer += `],"history":${JSON.stringify(history || [])},"preferences":${JSON.stringify(encrypted ? preferences || {} : withoutSecrets(preferences))},"profileImages":${JSON.stringify(profileImages)}}`;
       await write(buffer);
       await finishStream();
       if (sharing) await sharePlugin.shareChunkedFile({ mimeType: "application/octet-stream", title: fileName });
@@ -2748,7 +2808,7 @@
   }
   async function flushJournals() { clearTimeout(journalTimers.logcat); clearTimeout(journalTimers.history); await Promise.all([flushJournal("logcat"), flushJournal("history")]); }
 
-  window.SplitAppBackend = Object.freeze({
+  window.SplitAppBackend = Object.freeze({ keepSecrets,
     appendJournal, readJournal, clearJournal, flushJournals,
     exportLibrary,
     backupItem: backupEntry,

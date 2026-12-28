@@ -211,7 +211,7 @@
   const dateText = row => row.unlockedAt > 0 ? new Date(row.unlockedAt).toLocaleDateString() : "";
   const requirement = row => `${Number(row.target).toLocaleString()} ${row.unit}`;
   const sub = row => row.unlocked ? (dateText(row) || "Unlocked") : row.current > 0 ? `${Math.floor(row.current).toLocaleString()}/${requirement(row)}` : requirement(row);
-  const artImg = (row, cls, size) => `<span class="ach-art-wrap ${cls}-wrap"><img class="${cls}${row.unlocked ? "" : " is-locked"}" src="${row.asset}" alt="" width="${size}" height="${size}" loading="lazy" decoding="async" onload="this.parentNode.classList.add('is-ready')" onerror="this.parentNode.classList.add('is-ready')"></span>`;
+  const artImg = (row, cls, size) => `<span class="ach-art-wrap ${cls}-wrap"><img class="${cls}${row.unlocked ? "" : " is-locked"}" src="${row.asset}" alt="" width="${size}" height="${size}" loading="lazy" decoding="async" data-onload="ready" data-onerror="ready"></span>`;
   const tile = row => `<a class="ach-badge is-${row.tier} ${row.unlocked ? "is-unlocked" : "is-locked"}" href="#achievements/a-${row.id}" aria-label="${esc(row.title)}, ${row.unlocked ? "unlocked" : "locked"}">${artImg({ asset: row.asset, unlocked: true }, "ach-badge-art", 96)}<strong>${esc(row.title)}</strong><small>${esc(sub(row))}</small>${!row.unlocked && row.current > 0 ? `<span class="ach-tier-bar"><i style="width:${row.percent}%"></i></span>` : ""}</a>`;
   const groupRows = (rows, id) => rows.filter(row => row.group === id);
   const featured = list => [...list.filter(row => row.unlocked).sort((a, b) => b.unlockedAt - a.unlockedAt), ...list.filter(row => !row.unlocked).sort((a, b) => b.percent - a.percent)];

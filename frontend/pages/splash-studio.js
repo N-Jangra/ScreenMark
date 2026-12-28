@@ -18,7 +18,7 @@
     if (p.builtin && full) return `<span class="ss-builtin ss-default"><img src="${esc(p.builtin)}" alt=""><b>${esc(cfg.appName)}</b><small>${esc(cfg.builtinSub || "")}</small><i><u></u><u></u><u></u></i></span>`;
     if (p.builtin) return `<span class="ss-builtin"><img src="${esc(p.builtin)}" alt=""><i><u></u><u></u><u></u></i></span>`;
     if (!ext) return `<img class="ss-media" src="${esc(p.poster)}" alt="">`;
-    return `<video class="ss-media" src="${esc(p.poster.replace(/\.jpg$/, "." + ext))}" poster="${esc(p.poster)}" data-poster="${esc(p.poster)}" onerror="var i=new Image();i.className='ss-media';i.src=this.dataset.poster;this.replaceWith(i)" muted ${loop ? "loop" : ""} autoplay playsinline preload="auto" disablepictureinpicture></video>`;
+    return `<video class="ss-media" src="${esc(p.poster.replace(/\.jpg$/, "." + ext))}" poster="${esc(p.poster)}" data-poster="${esc(p.poster)}" data-onerror="video-poster" muted ${loop ? "loop" : ""} autoplay playsinline preload="auto" disablepictureinpicture></video>`;
   }
   // The app's built-in launch screen (preset.builtin) is fixed: its own size and wording, no size or name controls.
   const fixed = d => !!preset(d.id).builtin;
