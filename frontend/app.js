@@ -1464,7 +1464,7 @@
     const parentForRef = detailRef?.type === "episode" ? itemById(String(detailItemId)) : null;
     const refItem = parentForRef?.category === "series" && (parentForRef.cachedDetails?.sections || []).some(section => section.kind === "episodes" && (section.items || []).some(row => String(row.id) === String(detailRef.id) || String(row.ref?.id) === String(detailRef.id))) ? parentForRef : null;
     const downloadRows = page === "sync" ? [...setupDownloads.values()] : [];
-    return { nativeAndroid, artworkStatusMarkup, artScan: artScanView(), setup: setupState, packBackfill: packBackfillView(), thumbJob: page === "thumbnails" ? thumbJobView() : null, statsSubpage, statsCategory, statsActivityDate, statsRange, profileCollectionSort, profileStatusFilter, profileGenreFilter, profileYearFilter, profileSourceFilter, profileStatusGroups, favoritePickerRoute, achievementId, statusName, libraryLoading: !libraryRestoreComplete, watchlistTab, watchlistView: currentWatchlistView(), setupDownloads: downloadRows, setupDownloadsPaused, setupDownloadProgress: setupDownloadProgress(downloadRows), metadataSyncState, metadataSyncCounts: page === "sync" ? syncCounts() : null, detailCacheBenchmark, detailCacheBenchmarkSelection, syncCategory, changeLog, history, trashRows: page === "settings" && settingsGroup === "trash" ? readTrash() : [], logQuery, logFrom, logTo, historyQuery, historyFrom, historyTo, dataRevision: localMutationRevision, itemById, storagePersistence, libraryBytes: page === "settings" ? estimateLibraryBytes() : 0, config, prefs, items, logEntries, roles, trackedStatuses, statusIcon, discoverCategory: currentDiscoverCategory(), discoverQuery, addMetadataQuery, settingsGroup, settingsParam, settingsFrom, discoverSource, detailItemId, detailPreview, detailEditMode, editingItem: itemById(String(entryDraftId)) || null, addReturnPage, navItems, metadataSourceFilter, titleIdentity,
+    return { nativeAndroid, artworkStatusMarkup, artScan: artScanView(), setup: setupState, packBackfill: packBackfillView(), thumbJob: page === "thumbnails" ? thumbJobView() : null, statsSubpage, statsCategory, statsActivityDate, statsRange, profileCollectionSort, profileStatusFilter, profileGenreFilter, profileYearFilter, profileSourceFilter, profileStatusGroups, favoritePickerRoute, achievementId, statusName, libraryLoading: !libraryRestoreComplete, watchlistTab, watchlistView: currentWatchlistView(), setupDownloads: downloadRows, setupDownloadsPaused, setupDownloadProgress: setupDownloadProgress(downloadRows), syncCoverageMarkup, metadataSyncState, metadataSyncCounts: page === "sync" ? syncCounts() : null, detailCacheBenchmark, detailCacheBenchmarkSelection, syncCategory, changeLog, history, trashRows: page === "settings" && settingsGroup === "trash" ? readTrash() : [], logQuery, logFrom, logTo, historyQuery, historyFrom, historyTo, dataRevision: localMutationRevision, itemById, storagePersistence, libraryBytes: page === "settings" ? estimateLibraryBytes() : 0, config, prefs, items, logEntries, roles, trackedStatuses, statusIcon, discoverCategory: currentDiscoverCategory(), discoverQuery, addMetadataQuery, settingsGroup, settingsParam, settingsFrom, discoverSource, detailItemId, detailPreview, detailEditMode, editingItem: itemById(String(entryDraftId)) || null, addReturnPage, navItems, metadataSourceFilter, titleIdentity,
       detailData, detailError, detailLoading, detailReturnPage, detailRef, detailRefOffset, refData, refLoading, refError, detailStackSize: detailStack.length, detailTab, detailSeason, detailEpisodeLimit: detailEpisodeChunkSize, detailCastOnline, detailCastSections: castCache.get(castKeyNow()) || [], detailCastLoading: castState.loading && castState.key === castKeyNow(), detailCastError: castState.key === castKeyNow() ? castState.error : "", refItem, statusOptions, protectedStatuses: PROTECTED_STATUSES, category, labelCategory, defaultStatus, esc, imageMarkup,
       isLocalImageUrlAvailable: localImageUrlAvailable, safeLucideName };
   }
@@ -5653,6 +5653,19 @@
     const source = window.SplitAppSources.list(item?.category).find(row => row.key === item?.metadataSource);
     return Boolean(item?.providerId && source && window.SplitAppSources.isEnabled(source.key, prefs) && (!source.keyRequired || prefs.apiKeys?.[source.key]?.trim()));
   }
+  // Why a title is left out of a metadata sync, in words; empty when it can be synced.
+  const metadataBlockedReason = item => {
+    if (isMetadataRefreshable(item)) return "";
+    const source = window.SplitAppSources.list(item?.category).find(row => row.key === item?.metadataSource);
+    if (!source || !item?.providerId) return "Not linked to a metadata source";
+    if (!window.SplitAppSources.isEnabled(source.key, prefs)) return `${source.name} is turned off`;
+    return `${source.name} has no API key`;
+  };
+  const metadataIsStale = item => {
+    const stamp = metadataStamp(item), intervalMs = { daily: 86400000, weekly: 7 * 86400000, monthly: 30 * 86400000, never: Infinity }[prefs.metadataRefreshInterval] ?? 7 * 86400000;
+    return !stamp || (Number.isFinite(intervalMs) && Date.now() - stamp >= intervalMs);
+  };
+  const syncCoverageMarkup = category => window.SplitAppSyncCoverage.markup(window.SplitAppSyncCoverage.summarize({ items, entries: metadataSyncState?.entries, category, blockedReason: metadataBlockedReason, isStale: metadataIsStale }), category, esc);
   const metadataSourceIdentity = item => [item?.metadataSource || item?.source || "", item?.category || "", String(item?.providerId || "")].join("\u0000");
   const metadataComparison = (details, trim = Boolean(details?.trimmed)) => {
     if (!details) return "";

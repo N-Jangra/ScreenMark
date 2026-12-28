@@ -1330,3 +1330,11 @@ html[data-lowend=true] body[data-page="thumbnails"] .sync-page > .analytics-page
 /* Franchise groups on the profile. */
 .franchise-name { margin:10px 16px 6px; font-size:.86rem; }
 .franchise-name small { font-weight:500; color:var(--muted); margin-left:6px; }
+
+/* Metadata sync coverage */
+.sync-coverage { display:grid; gap:8px; padding:14px 16px; border:1px solid var(--line); border-radius:16px; background:var(--surface); }
+.sync-coverage progress { width:100%; height:8px; accent-color:var(--accent); }
+.sync-coverage small, .sync-coverage-blocked p { color:var(--muted); font-size:.78rem; line-height:1.45; }
+.sync-coverage-blocked summary { font-size:.82rem; padding:4px 0; }
+.sync-coverage-blocked p { margin:6px 0 0; }
+.sync-coverage-blocked p strong { display:block; color:var(--text); }
