@@ -23,6 +23,7 @@ All notable changes are recorded here. The project follows [Keep a Changelog](ht
 - An empty Discover result no longer replaces saved shelves.
 - IMDb ratings on Discover shelves are no longer halved.
 - Quick setup search says at once that you are offline.
+- The downloaded update APK is saved in the phone's Downloads folder (Android 10 and newer), and is deleted the next time the app starts once that version is installed.
 - Version metadata is 0.2.7 (Android versionCode 226).
 
 ## [0.2.6] — 2026-12-29

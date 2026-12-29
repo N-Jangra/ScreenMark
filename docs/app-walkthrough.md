@@ -119,7 +119,7 @@ Profile ⋯ → Refresh thumbnails opens the Thumbnails page (Start, Pause, Resu
 ## Animation preview and updates (0.2.7)
 
 - **Animations:** the preview replays the selected styles. Drag the speed slider (25–300%) or press Replay. **Tab switch** sets how the section slider changes tabs.
-- **Check for updates:** Profile ⋯ → last item. The card shows the installed version and, when a newer release exists, its size and notes. **Download and install** opens Android's installer; Android may first ask you to allow installs from this app. In a browser the button is **Download APK**.
+- **Check for updates:** Profile ⋯ → last item. The card shows the installed version and, when a newer release exists, its size and notes. **Download and install** opens Android's installer; Android may first ask you to allow installs from this app. In a browser the button is **Download APK**. The APK is saved in Downloads (Android 10 and newer; older versions use the app's cache) and removed once that version is installed.
 - **Manual status:** a status you choose stays. Choosing Watchlist asks before it erases watched episodes.
 
 ## Lock, reminders, widget and franchises (0.2.6)
