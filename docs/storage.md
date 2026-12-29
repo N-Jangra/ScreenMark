@@ -96,6 +96,12 @@ Settings → Storage lists Storage health after Storage breakdown. The Image cac
 - Picture files are named `.image-<hash of source URL>` so a changed episode list never shifts them. Old `.image-N` files stay and are still read through `index.json`.
 - Art packs are written by one queue, one append or migrate at a time. Only series get a pack; movies keep a `.thumbnail` file.
 
+## Backups and restore (0.2.7)
+
+- Backups include the custom status list.
+- Restoring onto an existing title brings back its watched episodes, status, notes, review, rewatch count and history, without overwriting tracked data.
+- An empty Discover result does not replace saved shelves.
+
 ## Secrets, backups and widget data (0.2.6)
 
 - API keys and cookies are left out of the folder database and plain backups; password-protected transfers still carry them.

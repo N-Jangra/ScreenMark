@@ -212,6 +212,11 @@ The selection is copied when a run starts, so changing a control during a run do
 - Native cache: `rust-data-core/src/lib.rs` (build notes in `rust-data-core/README.md`)
 - Packaging: [packaging.md](packaging.md); storage details: [storage.md](storage.md); data shapes: [db-schema.md](db-schema.md)
 
+## Animation preview and update check (0.2.7)
+
+- `frontend/components/motion-studio.js` renders the preview on the Animations page and applies the chosen speed.
+- `frontend/pages/updates.js` reads the latest GitHub release and downloads through the native `Updater` plugin, or links to the APK in a browser.
+
 ## Companion features (0.2.6)
 
 - `frontend/components/companion.js` builds the reminder list and the widget data from the library and sends both to the native `Companion` plugin, 2.5 seconds after a change and when the app is hidden. Unchanged data is not sent again.

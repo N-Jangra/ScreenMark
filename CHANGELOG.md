@@ -2,6 +2,29 @@
 
 All notable changes are recorded here. The project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [0.2.7] — 2026-12-29
+
+### Added
+
+- **Animation preview.** The Animations page has a live preview with a speed slider (25–300%) and a Replay button, a new **Tab switch** option (Underline grows, Fade, Pop, Glow flash or None) and two more screen transitions, Lift up and Reveal.
+
+### Changed
+
+- **Check for updates** was redesigned: one status card with the installed version, a download progress bar, full-width buttons, clearer offline and error messages and a link to all releases.
+- Bloom now also glows on the top bars and the section sliders, with a stronger glow.
+- Choosing **Watchlist** for a series or movie with watched episodes now asks before erasing them.
+- Completed series get new-season reminders and widget entries.
+
+### Fixed
+
+- A status you set by hand on a series stays; it is no longer moved by the idle rule.
+- Restoring a backup onto titles already in the library brings back watched episodes, status, notes, review, rewatch count and history without overwriting what you have tracked.
+- Backups include your custom statuses.
+- An empty Discover result no longer replaces saved shelves.
+- IMDb ratings on Discover shelves are no longer halved.
+- Quick setup search says at once that you are offline.
+- Version metadata is 0.2.7 (Android versionCode 226).
+
 ## [0.2.6] — 2026-12-29
 
 ### Added

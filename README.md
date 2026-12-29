@@ -1,4 +1,4 @@
-# ScreenMark 0.2.6
+# ScreenMark 0.2.7
 
 ScreenMark is a local-first tracker for **movies and TV series**. It runs as a browser single-page app and as a Capacitor Android app, with an iOS-style interface that adapts from phones to tablets and desktops, and keeps its library in an app-specific storage namespace.
 
@@ -45,6 +45,15 @@ Captured from the original Android app (`com.cuemark.screenmark`). Device status
 
 - Imports and exports show a floating percentage button that opens a live progress page (same layout as SavePoint) and post Android notification progress; the image viewer has rotate, download, copy and share.
 
+## New in 0.2.7
+
+- **Animation preview** with a speed slider, Replay and a Tab switch option.
+- **Check for updates** has a new layout.
+- Statuses you set by hand stay, and restores bring back your tracked progress.
+- New-season reminders for completed series.
+
+Full list: [changelog](CHANGELOG.md).
+
 ## New in 0.2.6
 
 - **App lock** and **release reminders** under Settings → Lock & reminders.
@@ -84,7 +93,7 @@ The app lists them under **Settings → Metadata Sources**. TMDB, TheTVDB and OM
 - [Rust data core](rust-data-core/README.md) — native cache design, limits and build commands.
 - [Performance and benchmark report](docs/phase1-decision.md) — measured JavaScript/IndexedDB and Rust read/write timings, device-flow timings and the current 100 ms target status.
 - [Data schema](docs/db-schema.md) and [file layout](docs/file-schema.md).
-- [Release notes](CHANGELOG.md) — current 0.2.6 release notes.
+- [Release notes](CHANGELOG.md) — current 0.2.7 release notes.
 - The sibling Kotlin Android test app and its device load-test results are documented in `../ScreenMark-kot/KOTLIN-PORT-REPORT.md`.
 - [Frontend module map](frontend/README.md).
 
@@ -113,6 +122,6 @@ Run `npm test` for the Node test suite. It exercises the local static-file/CORS/
 
 ## Release build
 
-`python3 compile_apk.py` builds a signed release APK into `dist/screenmark-<version>-release.apk` (signed when `android/keystore.properties` exists). Use `--version 0.2.6` to set the version or `--debug` for a debug APK next to the script. Rust cache mode uses compact startup rows at any library size; JavaScript mode keeps its existing thresholds. Compact season summaries preserve completed-season achievements. IndexedDB uses relaxed durability only for re-creatable detail and artwork cache writes. The Device benchmark Results view also shows native Rust cache counters, opt-in detail-read instrumentation, compaction applicability, p50/p95/max, the sampled count and share of records above the 64 KiB synchronous-read limit, a prior same-profile run comparison, the actual Rust read transport and battery state when available; mode suggestions use single-title reads and evaluate whether Rust/combined would compact saved details, independently of the current JavaScript-mode threshold. An earlier folder-pack spike reported a 14.8x median improvement using a simplified fixture; it did not validate production SPK1 or native pack APIs. Updated device runners exercise the production codec and `packAppend` / `packRead`, probe the actual temporary pack and report bridge frames per read; the rerun and native-device validation remain pending. Storage no longer exposes count-cap options. ScreenMark detail-art eviction is scoped to the currently selected folder whose pack verified each row; no-folder and folder-switch states retain cached artwork. See [`z/plan2.md`](../plan2.md) for the current gate and the [pending verification list](../pending.md). Without `--version` it keeps the version in `android/app/build.gradle`.
+`python3 compile_apk.py` builds a signed release APK into `dist/screenmark-<version>-release.apk` (signed when `android/keystore.properties` exists). Use `--version 0.2.7` to set the version or `--debug` for a debug APK next to the script. Rust cache mode uses compact startup rows at any library size; JavaScript mode keeps its existing thresholds. Compact season summaries preserve completed-season achievements. IndexedDB uses relaxed durability only for re-creatable detail and artwork cache writes. The Device benchmark Results view also shows native Rust cache counters, opt-in detail-read instrumentation, compaction applicability, p50/p95/max, the sampled count and share of records above the 64 KiB synchronous-read limit, a prior same-profile run comparison, the actual Rust read transport and battery state when available; mode suggestions use single-title reads and evaluate whether Rust/combined would compact saved details, independently of the current JavaScript-mode threshold. An earlier folder-pack spike reported a 14.8x median improvement using a simplified fixture; it did not validate production SPK1 or native pack APIs. Updated device runners exercise the production codec and `packAppend` / `packRead`, probe the actual temporary pack and report bridge frames per read; the rerun and native-device validation remain pending. Storage no longer exposes count-cap options. ScreenMark detail-art eviction is scoped to the currently selected folder whose pack verified each row; no-folder and folder-switch states retain cached artwork. See [`z/plan2.md`](../plan2.md) for the current gate and the [pending verification list](../pending.md). Without `--version` it keeps the version in `android/app/build.gradle`.
 
-The current 0.2.6 APK output is `dist/screenmark-0.2.6-release.apk`.
+A 0.2.7 release build writes `dist/screenmark-0.2.7-release.apk`.

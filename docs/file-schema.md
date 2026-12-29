@@ -28,6 +28,14 @@ Generated files such as Android build output, local SDK downloads, dependencies,
 
 `tests/tools/probe-sources.js` loads the app's own metadata loaders against live APIs (search, details, cast, characters, episodes and linked pages; API keys come from environment variables only) and `tests/tools/probe-discover.js` checks every Discover shelf and search. New test files: `backup-compression.test.js`, `release-0-1-5.test.js`, `jikan-source.test.js`, `imdb-source.test.js`, `sources-review.test.js`.
 
+## 0.2.7 files
+
+| Path | Purpose |
+|---|---|
+| `frontend/components/motion-studio.js`, `frontend/styles/motion-studio.css` | Animation preview, speed slider and Replay. |
+| `frontend/pages/updates.js` | Check for updates page. |
+| `tests/manual-status-and-restore.test.js` | Manual statuses and restoring tracked progress. |
+
 ## 0.2.6 files
 
 | Path | Purpose |

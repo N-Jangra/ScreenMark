@@ -116,6 +116,12 @@ Discover keeps each provider's result separate. A saved title is identified by c
 
 Profile ⋯ → Refresh thumbnails opens the Thumbnails page (Start, Pause, Resume, Stop). Changing a title's poster in Details updates every list at once, and "Use automatic cover" restores the source poster. The Add title bar sits at the bottom of the page, and Edit profile no longer overflows with long titles.
 
+## Animation preview and updates (0.2.7)
+
+- **Animations:** the preview replays the selected styles. Drag the speed slider (25–300%) or press Replay. **Tab switch** sets how the section slider changes tabs.
+- **Check for updates:** Profile ⋯ → last item. The card shows the installed version and, when a newer release exists, its size and notes. **Download and install** opens Android's installer; Android may first ask you to allow installs from this app. In a browser the button is **Download APK**.
+- **Manual status:** a status you choose stays. Choosing Watchlist asks before it erases watched episodes.
+
 ## Lock, reminders, widget and franchises (0.2.6)
 
 - **Settings → Lock & reminders** has two switches. Turning App lock on or off asks for the fingerprint or screen lock first. Release reminders asks for notification permission.
