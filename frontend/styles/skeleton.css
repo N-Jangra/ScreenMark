@@ -20,13 +20,30 @@
 @keyframes app-skeleton-pulse{50%{opacity:.45}}
 
 /* Check for updates (rows and top bar come from the settings styles) */
-.update-root{display:contents}
-.update-notes{padding:4px 16px 12px;font-size:.88rem;line-height:1.55;overflow-wrap:anywhere}
+.update-root{display:grid;gap:14px;min-width:0}
+.update-root .settings-section{margin:0}
+.update-card{display:grid;justify-items:center;gap:6px;margin-top:6px;padding:24px 18px 18px;border:1px solid var(--line);border-radius:22px;background:var(--surface);text-align:center}
+.update-badge{display:grid;place-items:center;width:64px;height:64px;margin-bottom:6px;border-radius:50%;background:color-mix(in srgb,var(--accent) 18%,transparent);color:var(--accent)}
+.update-badge svg{width:30px;height:30px}
+.update-card[data-tone=error] .update-badge{background:color-mix(in srgb,#f87171 18%,transparent);color:#f87171}
+.update-card[data-tone=ok] .update-badge{background:color-mix(in srgb,#34d399 18%,transparent);color:#34d399}
+body[data-reduced-motion=false] .update-card[data-tone=busy] .update-badge svg{animation:update-spin 1s linear infinite}
+@keyframes update-spin{to{transform:rotate(360deg)}}
+.update-card h2{margin:0;font-size:1.15rem;overflow-wrap:anywhere}
+.update-card p{margin:0;color:var(--muted);font-size:.82rem;line-height:1.5;overflow-wrap:anywhere}
+.update-card .update-installed{margin-top:4px}
+.update-actions{display:grid;gap:8px;width:100%;margin-top:12px}
+.update-root .update-action{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:48px;text-decoration:none;text-shadow:none}
+.update-action svg{width:18px;height:18px}
+.update-action:disabled{opacity:.55}
+.update-progress{width:100%;height:8px;margin-top:10px;overflow:hidden;border-radius:9px;background:color-mix(in srgb,var(--muted) 22%,transparent)}
+.update-progress span{display:block;height:100%;border-radius:inherit;background:var(--accent);transition:width var(--speed,180ms)}
+.update-hint{margin:8px 0 0;padding:0 8px;color:var(--muted);font-size:.8rem;line-height:1.5;text-align:center}
+.update-all{justify-self:center;padding:12px;font-size:.82rem}
+.update-root .update-notes{padding:4px 16px 14px!important;font-size:.88rem;line-height:1.55;overflow-wrap:anywhere}
 .update-notes h3{margin:14px 0 4px;font-size:.92rem}
 .update-notes li{margin-left:16px}
 .update-notes p{margin:8px 0}
-body .updates-page .manage-intro{margin:0;padding:0 16px;font-size:.8rem;line-height:1.5;opacity:.65}
-body .updates-page a.button{text-decoration:none;text-shadow:none}
 
 /* Posters built ahead but off screen cost no layout or paint. */
 [data-virtual-grid] > * { content-visibility: auto; contain-intrinsic-size: auto 200px; }

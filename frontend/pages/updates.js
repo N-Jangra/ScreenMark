@@ -17,8 +17,6 @@
   };
   const installer = () => window.Capacitor?.Plugins?.Updater;
 
-  const icon = name => `<span class="setting-icon" aria-hidden="true"><i data-lucide="${name}"></i></span>`;
-  const row = (glyph, title, help, control = "") => `<div class="setting-row">${icon(glyph)}<div class="setting-row-copy"><strong class="setting-title">${title}</strong><small class="setting-help">${help}</small></div>${control ? `<div class="setting-row-control">${control}</div>` : ""}</div>`;
   const section = (title, rows) => `<section class="settings-section"><h2 class="settings-section-title">${title}</h2><div class="settings-list">${rows}</div></section>`;
   // GitHub release notes are Markdown; show headings, bullets and paragraphs without the symbols.
   const notes = text => String(text || "").split(/\r?\n/).map(line => line.trim()).filter(Boolean).map(line => {
@@ -29,23 +27,27 @@
   function body() {
     const release = state.release, asset = pickAsset(release);
     const current = state.installed || config.version || "unknown";
-    const newer = Boolean(release) && isNewer(release.tag_name, current);
+    const latest = String(release?.tag_name || "").replace(/^v/i, "");
+    const newer = Boolean(release) && isNewer(latest, current);
     const busy = state.progress >= 0;
     const published = release?.published_at ? new Date(release.published_at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "";
-    const status = state.checking ? ["refresh-cw", "Checking for updates…", "Asking GitHub for the latest release."]
-      : state.error ? ["circle-alert", "Could not check", esc(state.error)]
-      : !release ? ["refresh-cw", "Not checked yet", "Check GitHub for the latest release."]
-      : newer ? ["download", `Version ${esc(release.tag_name)} is available`, [published && `Released ${published}`, asset && `${(asset.size / 1048576).toFixed(1)} MB`].filter(Boolean).join(" · ")]
-      : ["circle-check", "You're up to date", published ? `Latest release ${esc(release.tag_name)} · ${published}` : ""];
-    const check = `<button type="button" class="button secondary small" data-update-check${state.checking ? " disabled" : ""}>Check</button>`;
-    let rows = row("smartphone", "Installed version", esc(current)) + row(...status, check);
-    if (newer) {
-      rows += !asset ? row("package-x", "Nothing to install yet", "This release has no APK attached.")
-        : installer() ? row("package", "Download and install", busy ? `Downloading ${state.progress}%` : "Android asks you to confirm.", `<button type="button" class="button primary small" data-update-install${busy ? " disabled" : ""}>Install</button>`)
-        : row("package", "Download the update", "Open the file when it finishes.", `<a class="button primary small" href="${esc(asset.browser_download_url)}" target="_blank" rel="noopener">Download</a>`);
+    const [tone, glyph, title, help] = state.checking ? ["busy", "refresh-cw", "Checking for updates…", "Asking GitHub for the latest release."]
+      : state.error ? ["error", "circle-alert", "Could not check", esc(state.error)]
+      : !release ? ["idle", "refresh-cw", "Not checked yet", "Check GitHub for the latest release."]
+      : newer ? ["new", "download", `Version ${esc(latest)} is available`, [published && `Released ${published}`, asset && `${(asset.size / 1048576).toFixed(1)} MB`].filter(Boolean).join(" · ")]
+      : ["ok", "circle-check", "You're up to date", [`Latest release ${esc(latest)}`, published].filter(Boolean).join(" · ")];
+    let primary = "";
+    if (newer && !state.checking) {
+      primary = !asset ? `<p class="update-hint">This release has no APK attached yet.</p>`
+        : installer() ? `<button type="button" class="button primary update-action" data-update-install${busy ? " disabled" : ""}><i data-lucide="download" aria-hidden="true"></i>${busy ? `Downloading ${state.progress}%` : "Download and install"}</button>`
+        : `<a class="button primary update-action" href="${esc(asset.browser_download_url)}" target="_blank" rel="noopener"><i data-lucide="download" aria-hidden="true"></i>Download APK</a>`;
     }
-    const hints = [state.note, state.appId.endsWith(".test") ? "This is a test build. The release installs next to it as a separate app." : ""].filter(Boolean).map(text => `<p class="manage-intro" role="status">${esc(text)}</p>`).join("");
-    return `${section("VERSION", rows)}${hints}${state.checking ? window.SplitAppSkeleton?.html("details", "Checking for updates") || "" : ""}${newer && release.body ? section("WHAT'S NEW", `<div class="update-notes">${notes(release.body)}</div>`) : ""}`;
+    const bar = busy ? `<div class="update-progress" role="progressbar" aria-label="Download" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${state.progress}"><span style="width:${state.progress}%"></span></div>` : "";
+    const check = `<button type="button" class="button secondary update-action" data-update-check${state.checking || busy ? " disabled" : ""}><i data-lucide="refresh-cw" aria-hidden="true"></i>${state.checking ? "Checking…" : state.error ? "Try again" : release ? "Check again" : "Check for updates"}</button>`;
+    const note = state.note ? `<p class="update-hint" role="status">${esc(state.note)}</p>` : "";
+    const hero = `<div class="update-card" data-tone="${tone}"><span class="update-badge" aria-hidden="true"><i data-lucide="${glyph}"></i></span><h2>${title}</h2><p>${help}</p><p class="update-installed">Installed version <strong>${esc(current)}</strong></p>${bar}<div class="update-actions">${primary}${check}</div>${note}</div>`;
+    const testBuild = state.appId.endsWith(".test") ? `<p class="update-hint">This is a test build. The release installs next to it as a separate app.</p>` : "";
+    return `${hero}${testBuild}${newer && release.body ? section("WHAT'S NEW", `<div class="update-notes">${notes(release.body)}</div>`) : ""}<a class="update-all" href="https://github.com/${repo}/releases" target="_blank" rel="noopener">All releases on GitHub</a>`;
   }
   const paint = () => {
     const root = document.getElementById("update-root");
@@ -67,7 +69,7 @@
       state.checkedAt = Date.now();
     } catch (error) {
       state.release = null;
-      state.error = navigator.onLine === false ? "You are offline. Connect to check for updates." : `Could not check for updates. ${error?.message || ""}`.trim();
+      state.error = navigator.onLine === false ? "You are offline. Connect and try again." : /fetch|network|abort|timed? ?out/i.test(`${error?.name} ${error?.message}`) ? "GitHub could not be reached. Check your connection." : error?.message || "Something went wrong.";
     }
     state.checking = false; paint();
   }
