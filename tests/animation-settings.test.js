@@ -22,7 +22,7 @@ test("Animation settings expose every implemented motion and loading style", () 
 
 test("Motion preference values are normalized, applied to CSS hooks and restored by reset", () => {
   for (const allowed of [
-    '"off", "fast", "normal", "slow"', '"slide", "fade", "zoom", "none"',
+    '"off", "fast", "normal", "slow", "custom"', '"slide", "fade", "zoom", "lift", "reveal", "none"',
     '"slide", "fade", "scale"', '"shrink", "fade", "none"',
     '"smooth", "snappy", "spring"', '"shimmer", "pulse", "static"'
   ]) assert.ok(app.includes(allowed), `runtime accepts ${allowed}`);

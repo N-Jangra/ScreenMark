@@ -1,0 +1,46 @@
+/* Tab bloom, tab-switch effects, extra screen transitions and the animation preview. The same file is used by both apps. */
+
+/* Bloom on the section sliders: a soft shadow on a 2px line is barely visible, so the text, line and floor of the open tab all glow. */
+html[data-bloom=true] body :is(.watchlist-tabs,.detail-tabs,.stats-media-tabs,.screenmark-media-tabs,.explore-mode-tabs,.status-tabs,.steam-tabs,.ss-tabs,.ms-tabs) button:is(.active,.on,.is-active){text-shadow:0 0 6px var(--accent),0 0 16px var(--accent);background-image:radial-gradient(75% 90% at 50% 100%,color-mix(in srgb,var(--accent) 34%,transparent),transparent)}
+html[data-bloom=true] body :is(.watchlist-tabs,.detail-tabs,.stats-media-tabs,.screenmark-media-tabs,.explore-mode-tabs,.status-tabs,.steam-tabs,.ss-tabs,.ms-tabs) button:is(.active,.on,.is-active)::after{box-shadow:0 0 8px 1px var(--accent),0 0 18px 3px color-mix(in srgb,var(--accent) 65%,transparent)}
+html[data-bloom=true] body :is(.ios-pills.segmented,.pb-segmented) button:is(.active,.on,.is-active){box-shadow:0 0 14px color-mix(in srgb,var(--accent) 70%,transparent)}
+
+@keyframes ms-grow{from{transform:scaleX(0)}to{transform:none}}
+@keyframes ms-fade{from{opacity:0}to{opacity:1}}
+@keyframes ms-pop{from{transform:scale(.82)}60%{transform:scale(1.07)}to{transform:none}}
+@keyframes ms-glow{from{text-shadow:0 0 18px var(--accent),0 0 30px var(--accent)}}
+@keyframes ms-lift{from{opacity:0;transform:translate3d(0,44px,0) scale(.97)}to{opacity:1;transform:none}}
+@keyframes ms-reveal{from{clip-path:inset(0 0 100% 0)}to{clip-path:inset(0 0 0 0)}}
+
+/* Tab switch */
+body[data-reduced-motion=false][data-tab-anim=slide] :is(.watchlist-tabs,.detail-tabs,.stats-media-tabs,.screenmark-media-tabs,.explore-mode-tabs,.status-tabs,.steam-tabs,.ss-tabs,.ms-tabs) button:is(.active,.on,.is-active)::after{animation:ms-grow calc(var(--speed,180ms)*1.4) var(--ease-out,ease) both}
+body[data-reduced-motion=false][data-tab-anim=fade] :is(.watchlist-tabs,.detail-tabs,.stats-media-tabs,.screenmark-media-tabs,.explore-mode-tabs,.status-tabs,.steam-tabs,.ss-tabs,.ms-tabs) button:is(.active,.on,.is-active){animation:ms-fade calc(var(--speed,180ms)*1.6) ease both}
+body[data-reduced-motion=false][data-tab-anim=pop] :is(.watchlist-tabs,.detail-tabs,.stats-media-tabs,.screenmark-media-tabs,.explore-mode-tabs,.status-tabs,.steam-tabs,.ss-tabs,.ms-tabs) button:is(.active,.on,.is-active){animation:ms-pop calc(var(--speed,180ms)*1.8) var(--ease-out,ease) both}
+body[data-reduced-motion=false][data-tab-anim=glow] :is(.watchlist-tabs,.detail-tabs,.stats-media-tabs,.screenmark-media-tabs,.explore-mode-tabs,.status-tabs,.steam-tabs,.ss-tabs,.ms-tabs) button:is(.active,.on,.is-active){animation:ms-glow calc(var(--speed,180ms)*3) ease}
+
+/* Extra screen transitions */
+body[data-reduced-motion=false][data-page-anim=lift][data-nav-dir] #page-content.page-route-enter{animation-name:ms-lift}
+body[data-reduced-motion=false][data-page-anim=reveal][data-nav-dir] #page-content.page-route-enter{animation-name:ms-reveal}
+
+/* Preview */
+.ms-stage{overflow:hidden;border:1px solid var(--line);border-radius:18px;background:var(--surface);cursor:pointer}
+.ms-tabs{display:grid;grid-template-columns:1fr 1fr;border-bottom:1px solid var(--line)}
+.ms-tabs button{position:relative;min-height:40px;border:0;background:transparent;color:var(--muted);font-weight:700;font-size:.72rem;letter-spacing:.08em;text-transform:uppercase}
+.ms-tabs button.active{color:inherit}
+.ms-tabs button.active::after{position:absolute;right:0;bottom:-1px;left:0;height:2px;background:var(--accent);content:""}
+.motion-studio .ms-stage .ms-screen{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:12px!important}
+.ms-screen i{height:74px;border-radius:12px;background:color-mix(in srgb,var(--accent) 24%,var(--surface))}
+body[data-reduced-motion=false] .ms-stage.is-playing .ms-screen{animation:sp-rise calc(var(--speed,180ms)*1.6) var(--ease-out,ease) both}
+body[data-reduced-motion=false][data-page-anim=slide] .ms-stage.is-playing .ms-screen{animation-name:sp-in-fwd}
+body[data-reduced-motion=false][data-page-anim=fade] .ms-stage.is-playing .ms-screen{animation-name:sp-fade}
+body[data-reduced-motion=false][data-page-anim=zoom] .ms-stage.is-playing .ms-screen{animation-name:sp-zoom}
+body[data-reduced-motion=false][data-page-anim=flip] .ms-stage.is-playing .ms-screen{animation-name:sp-flip}
+body[data-reduced-motion=false][data-page-anim=lift] .ms-stage.is-playing .ms-screen{animation-name:ms-lift}
+body[data-reduced-motion=false][data-page-anim=reveal] .ms-stage.is-playing .ms-screen{animation-name:ms-reveal}
+body[data-reduced-motion=false][data-page-anim=none] .ms-stage.is-playing .ms-screen{animation:none}
+.ms-controls{display:flex;align-items:center;gap:10px;margin-top:10px}
+.ms-controls label{display:flex;flex:1;align-items:center;gap:10px;min-width:0;font-size:.82rem;font-weight:700}
+.ms-controls .toolbar{flex:1;flex-wrap:nowrap;min-width:0}
+.ms-controls input[type=range]{flex:1;min-width:0;accent-color:var(--accent)}
+.ms-controls .button{flex:none;min-height:40px}
+.ms-note{margin:8px 2px 0;color:var(--muted);font-size:.74rem}
