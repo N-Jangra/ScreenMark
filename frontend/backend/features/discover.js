@@ -595,7 +595,7 @@
         const name = readable(id.split("#")[0]);
         if (!name) continue;
         const rows = titles.filter(entry => (category === "series") === isSeries(entry)).slice(0, 24).map(entry => result("imdb", category, entry.id || entry.const, entry.titleText?.text || entry.originalTitleText?.text, {
-          year: String(entry.releaseYear?.year || ""), image: entry.primaryImage?.url || "", rating: Number(entry.ratingsSummary?.aggregateRating) ? Number((entry.ratingsSummary.aggregateRating / 2).toFixed(1)) : 0,
+          year: String(entry.releaseYear?.year || ""), image: entry.primaryImage?.url || "", rating: Number(entry.ratingsSummary?.aggregateRating) ? Number(Number(entry.ratingsSummary.aggregateRating).toFixed(1)) : 0,
           url: `https://www.imdb.com/title/${entry.id || entry.const}/`, subtitle: String(entry.releaseYear?.year || "")
         })).filter(row => row.title && row.image);
         if (rows.length >= 3) sections.push({ source: "imdb", title: `IMDb · ${name.charAt(0).toUpperCase()}${name.slice(1)}`, items: rows });

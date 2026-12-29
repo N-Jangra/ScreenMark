@@ -20,7 +20,7 @@
   const navKeys = navItems.map(item => item.key);
   const prefsDefaults = {
     splashStyle: "a", splashSize: 100, splashName: false,
-    theme: "system", textSize: "normal", dateFormat: "auto", imageStorage: "all", artworkFormat: "both", artworkMaxEdge: 500, libraryMemory: "auto", detailCacheMode: "javascript", reduceMotion: false, animationSpeed: "fast", pageTransition: "slide", sheetAnimation: "slide", pressEffect: "shrink", progressAnimation: true, progressStyle: "smooth", skeletonShimmer: true, placeholderAnimation: "shimmer", mainColor: "default", accentColorDefaultVersion: 2,
+    theme: "system", textSize: "normal", dateFormat: "auto", imageStorage: "all", artworkFormat: "both", artworkMaxEdge: 500, libraryMemory: "auto", detailCacheMode: "javascript", reduceMotion: false, animationSpeed: "fast", tabAnimation: "slide", animationCustom: 100, pageTransition: "slide", sheetAnimation: "slide", pressEffect: "shrink", progressAnimation: true, progressStyle: "smooth", skeletonShimmer: true, placeholderAnimation: "shimmer", mainColor: "default", accentColorDefaultVersion: 2,
     profileCoverSource: "both", profileCoverMode: "random", profileCoverInterval: "visit", profileAvatarSource: "custom", profileAvatarMode: "random", profileAvatarInterval: "visit", profileAvatarPinned: "", profileCoverPinned: "", profileAvatarPinnedImage: "", profileCoverPinnedImage: "", showSidebar: true, showScrollbars: false, bloomEffect: false, bottomBarStyle: "icon-color", bottomBarLabels: "icons-labels", bottomBarBackground: "solid", bottomBarTransparency: 100, navIcons: { discover: "bookmark", "series-watchlist": "tv", "movie-watchlist": "clapperboard", profile: "user-round" },
     navBar: { order: navKeys, visible: { "series-watchlist": true, "movie-watchlist": true, discover: true, profile: true } },
     metadataSourceOrder: ["tvmaze", "imdb", "omdb", "tvdb", "tmdb", "rottentomatoes", "anilist", "kitsu", "jikan"], customSources: [],
@@ -332,7 +332,7 @@
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") { lastVisibleScrollY = Math.max(0, Math.round(window.scrollY || 0)); lastVisibleScrollHash = location.hash || "#series-watchlist"; }
   });
-  const removedPreferenceKeys = ["iconStyle", "bottomBarLayout", "progressIncrement", "animationCustom", "animationEasing", "cardEntrance", "animationStagger", "hoverLift", "navBounce"];
+  const removedPreferenceKeys = ["iconStyle", "bottomBarLayout", "progressIncrement", "animationEasing", "cardEntrance", "animationStagger", "hoverLift", "navBounce"];
   const librarySnapshotKey = `${storageKey}_snapshot`;
   let librarySnapshotTimer = 0;
   const isRecord = value => value !== null && typeof value === "object" && !Array.isArray(value);
@@ -369,8 +369,8 @@
   if (migrateAccentColorDefault && (!storedPreferences.mainColor || storedPreferences.mainColor === "#6366f1")) prefs.mainColor = "default";
   const motionIsReduced = () => Boolean(prefs.reduceMotion) || prefs.animationSpeed === "off" || Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
   function normalizeMotionPreferences() {
-    if (!["off", "fast", "normal", "slow"].includes(prefs.animationSpeed)) prefs.animationSpeed = prefsDefaults.animationSpeed;
-    if (!["slide", "fade", "zoom", "none"].includes(prefs.pageTransition)) prefs.pageTransition = prefsDefaults.pageTransition;
+    if (!["off", "fast", "normal", "slow", "custom"].includes(prefs.animationSpeed)) prefs.animationSpeed = prefsDefaults.animationSpeed;
+    if (!["slide", "fade", "zoom", "lift", "reveal", "none"].includes(prefs.pageTransition)) prefs.pageTransition = prefsDefaults.pageTransition;
     if (!["slide", "fade", "scale"].includes(prefs.sheetAnimation)) prefs.sheetAnimation = prefsDefaults.sheetAnimation;
     if (!["shrink", "fade", "none"].includes(prefs.pressEffect)) prefs.pressEffect = prefsDefaults.pressEffect;
     if (!["smooth", "snappy", "spring"].includes(prefs.progressStyle)) prefs.progressStyle = prefsDefaults.progressStyle;
@@ -380,8 +380,8 @@
   }
   normalizeMotionPreferences();
   if (Number(storedPreferences.motionProfileVersion) < 2) {
-    if (!["off", "fast", "normal", "slow"].includes(prefs.animationSpeed)) prefs.animationSpeed = "normal";
-    if (!["slide", "fade", "zoom", "none"].includes(prefs.pageTransition)) prefs.pageTransition = "slide";
+    if (!["off", "fast", "normal", "slow", "custom"].includes(prefs.animationSpeed)) prefs.animationSpeed = "normal";
+    if (!["slide", "fade", "zoom", "lift", "reveal", "none"].includes(prefs.pageTransition)) prefs.pageTransition = "slide";
     if (!["slide", "fade", "scale"].includes(prefs.sheetAnimation)) prefs.sheetAnimation = "slide";
     if (!Object.prototype.hasOwnProperty.call(storedPreferences, "skeletonShimmer")) prefs.skeletonShimmer = true;
     prefs.motionProfileVersion = 2;
@@ -668,7 +668,22 @@
       row.statuses = [...row.baseStatuses.filter(name => PROTECTED_STATUSES.includes(name) || !hidden.has(name)), ...(statusOptions.custom[row.key] || []).filter(name => !row.baseStatuses.includes(name))];
     });
   }
-  function saveStatusOptions() { try { localStorage.setItem(statusOptionsKey, JSON.stringify(statusOptions)); } catch (_) {} applyStatusOptions(); }
+  const copyStatusOptions = () => JSON.parse(JSON.stringify(statusOptions));
+  function storeStatusOptions() { try { localStorage.setItem(statusOptionsKey, JSON.stringify(statusOptions)); } catch (_) {} applyStatusOptions(); }
+  function saveStatusOptions() { storeStatusOptions(); prefs.statusOptions = copyStatusOptions(); persist({ meta: true }); }
+  // The saved preferences are the copy that backups carry; a device that only has the older local list adds it to them.
+  function syncStatusOptions() {
+    const saved = prefs.statusOptions;
+    if (saved) { statusOptions.custom = { ...(saved.custom || {}) }; statusOptions.hidden = { ...(saved.hidden || {}) }; storeStatusOptions(); }
+    else if (Object.keys(statusOptions.custom).length || Object.keys(statusOptions.hidden).length) prefs.statusOptions = copyStatusOptions();
+  }
+  // Importing adds the backup's custom statuses to the ones already on this device.
+  function withLocalStatuses(incoming) {
+    if (!incoming?.statusOptions) return incoming;
+    const custom = { ...(incoming.statusOptions.custom || {}) };
+    Object.entries(statusOptions.custom).forEach(([key, names]) => { custom[key] = [...new Set([...(custom[key] || []), ...names])]; });
+    return { ...incoming, statusOptions: { custom, hidden: { ...(incoming.statusOptions.hidden || {}) } } };
+  }
   applyStatusOptions();
   const trackedStatuses = [roles.dropped, roles.done, roles.hold, roles.active];
   const statusIcon = status => ({ [roles.queued]: "bookmark", [roles.active]: "circle-play", [roles.hold]: "circle-pause", [roles.dropped]: "circle-x", [roles.done]: "circle-check" })[status] || "circle";
@@ -701,6 +716,8 @@
     });
     return latest;
   };
+  const isBuiltInStatus = item => { const row = category(item.category); return (row?.baseStatuses || row?.statuses || []).includes(item.status); };
+  const keptQueued = item => item.status === roles.queued && Number(item.keepQueuedAt) > 0 && !(Number(item.lastProgressAt) > Number(item.keepQueuedAt));
   function applySeriesInactivityTransitions() {
     const now = Date.now(), changed = new Set(), latestActivity = latestEpisodeActivityByItem();
     for (const item of items) {
@@ -711,10 +728,12 @@
       if (item.category !== "series") continue;
       const progress = Math.max(Number(item.progress) || 0, (item.watchedEpisodeIds || []).length);
       if (!progress) {
-        if (item.status !== roles.queued && item.status !== roles.done) { item.status = roles.queued; item.updatedAt = now; changed.add(item.id); }
+        if (item.status !== roles.queued && item.status !== roles.done && isBuiltInStatus(item)) { item.status = roles.queued; item.updatedAt = now; changed.add(item.id); }
         continue;
       }
       if ([roles.done, roles.dropped].includes(item.status)) continue;
+      // Custom statuses are the user's own, and a hand-picked Watchlist holds until another episode is watched.
+      if (!isBuiltInStatus(item) || keptQueued(item)) continue;
       const lastProgressAt = Number(item.lastProgressAt) || latestActivity.get(String(item.id)) || Number(item.updatedAt) || Number(item.createdAt) || now;
       if (!Number(item.lastProgressAt)) { item.lastProgressAt = lastProgressAt; changed.add(item.id); }
       const idleFor = now - lastProgressAt;
@@ -829,7 +848,7 @@
     if (!dialog) return;
     if (!immediate && dialog.matches?.(".choice-dialog, dialog.ios-action-sheet") && dialog.open && !dialog.dataset.closeAnimating) {
       const reduced = motionIsReduced();
-      const preferredSpeed = prefs.animationSpeed === "fast" ? 120 : prefs.animationSpeed === "slow" ? 280 : 180;
+      const preferredSpeed = prefs.animationSpeed === "fast" ? 120 : prefs.animationSpeed === "slow" ? 280 : prefs.animationSpeed === "custom" ? window.SplitAppMotion?.speedOf(prefs.animationCustom) ?? 180 : 180;
       const speed = document.documentElement.dataset.lowend === "true" ? Math.min(preferredSpeed, 120) : preferredSpeed;
       const duration = reduced ? 0 : Math.min(240, Math.max(0, speed * .8));
       if (duration) {
@@ -1121,6 +1140,7 @@
     // Runs after every restore of saved preferences (which can bring back the old 30 s default): move it to 5 s once.
     if (!prefs.folderSyncDelayShortened || Number(prefs.folderSyncDelay) === 30 && !prefs.folderSyncDelayMoved) { if (Number(prefs.folderSyncDelay) === 30) prefs.folderSyncDelay = 5; prefs.folderSyncDelayShortened = true; prefs.folderSyncDelayMoved = true; setTimeout(() => persist({ meta: true }), 0); }
     syncSplashStyle();
+    syncStatusOptions();
     normalizeMotionPreferences();
     document.body.dataset.page = page;
     const selectedTheme = prefs.theme === "system" ? (matchMedia("(prefers-color-scheme: dark)").matches ? "amoled" : "light") : prefs.theme;
@@ -1192,10 +1212,10 @@
     document.documentElement.style.setProperty("--item-art-width", prefs.thumbnailSize === "small" ? "48px" : prefs.thumbnailSize === "large" ? "72px" : "58px");
     document.documentElement.style.setProperty("--item-art-height", prefs.thumbnailSize === "small" ? "58px" : prefs.thumbnailSize === "large" ? "88px" : "72px");
     document.documentElement.style.setProperty("--discover-art-height", prefs.thumbnailSize === "small" ? "110px" : prefs.thumbnailSize === "large" ? "190px" : "150px");
-    const speedMs = prefs.reduceMotion || prefs.animationSpeed === "off" ? 0 : prefs.animationSpeed === "fast" ? 120 : prefs.animationSpeed === "slow" ? 280 : 180;
+    const speedMs = prefs.reduceMotion || prefs.animationSpeed === "off" ? 0 : prefs.animationSpeed === "fast" ? 120 : prefs.animationSpeed === "slow" ? 280 : prefs.animationSpeed === "custom" ? window.SplitAppMotion?.speedOf(prefs.animationCustom) ?? 180 : 180;
     document.documentElement.style.setProperty("--speed", `${speedMs}ms`);
     const placeholderAnimation = prefs.skeletonShimmer ? prefs.placeholderAnimation : "static";
-    Object.entries({ pageAnim: prefs.pageTransition, sheetAnim: prefs.sheetAnimation, press: prefs.pressEffect, progressAnim: prefs.progressAnimation, progressStyle: prefs.progressStyle, shimmer: placeholderAnimation !== "static", placeholderAnim: placeholderAnimation }).forEach(([key, value]) => { document.body.dataset[key] = String(value); });
+    Object.entries({ pageAnim: prefs.pageTransition, tabAnim: prefs.tabAnimation || "slide", sheetAnim: prefs.sheetAnimation, press: prefs.pressEffect, progressAnim: prefs.progressAnimation, progressStyle: prefs.progressStyle, shimmer: placeholderAnimation !== "static", placeholderAnim: placeholderAnimation }).forEach(([key, value]) => { document.body.dataset[key] = String(value); });
     $("#app-kicker").textContent = config.name.toUpperCase();
     document.title = `${config.name} · ${page === "settings" && settingsGroup ? settingsGroup : titles[page]}`;
     renderSidebar();
@@ -3444,6 +3464,10 @@
     if (item.category === "series" && window.SplitAppLibrary.episodeInfo(item)) { const wanted = item.progress, info = window.SplitAppLibrary.episodeInfo(item); stepEpisodes(item, wanted - info.done); }
     item.goal = Math.max(0, Number(data.get("goal")) || 0);
     item.updatedAt = Date.now();
+    if (item.category === "series" && oldStatus !== item.status) {
+      if (item.status === roles.queued) item.keepQueuedAt = item.updatedAt;
+      else { delete item.keepQueuedAt; if (item.progress > 0) item.lastProgressAt = item.updatedAt; }
+    }
     if (oldStatus !== item.status && trackedStatuses.includes(item.status)) history.unshift({ itemId: item.id, title: item.title, action: item.status, status: item.status, at: Date.now() });
     detailEditMode = false;
     persist({ ids: [item.id] }); render(); toast("Entry updated.");
@@ -3665,7 +3689,7 @@
       }));
       setupState.loading = false; setGrid(); return;
     }
-    if (prefs.metadataMode === "offline") { setupState.rows = []; setupState.loading = false; setupState.error = "Quick setup needs an internet connection."; setGrid(); return; }
+    if (prefs.metadataMode === "offline" || !navigator.onLine) { setupState.rows = []; setupState.loading = false; setupState.error = "Quick setup needs an internet connection."; setGrid(); return; }
     if (query) setupState.rows = [];
     setupState.loading = true; setGrid();
     try {
@@ -3847,7 +3871,7 @@
     return null;
   }
   function cachedDiscoverSections(record, { forceRefresh = false, offline = false, now = Date.now() } = {}) {
-    if (!record || !Array.isArray(record.sections)) return null;
+    if (!record || !Array.isArray(record.sections) || !record.sections.length) return null;
     const fetchedAt = Number(record.fetchedAt) || 0;
     const fresh = fetchedAt > 0 && Math.max(0, now - fetchedAt) < 24 * 60 * 60 * 1000;
     return !forceRefresh && (fresh || offline) ? record.sections : null;
@@ -3906,7 +3930,9 @@
           return;
         }
       }
-      if (sections !== cachedRecord?.sections) {
+      // Some providers answer a network error with an empty list: keep the saved shelves and never store the empty one.
+      if (!sections?.length && cachedRecord?.sections?.length) sections = cachedRecord.sections;
+      if (sections !== cachedRecord?.sections && sections?.length) {
         if (suggestionsPendingKey === cacheKey) suggestionsPendingKey = "";
         const record = { version: 1, fetchedAt: Date.now(), sections };
         suggestionsCache = { key: cacheKey, record };
@@ -6079,6 +6105,12 @@
     document.body.append(dialog);
     showPopup(dialog);
   }
+  async function confirmSeriesReset(rows, status) {
+    const watched = status === roles.queued ? rows.filter(item => item?.category === "series" && item.status !== status && Math.max(Number(item.progress) || 0, (item.watchedEpisodeIds || []).length) > 0) : [];
+    if (!watched.length) return true;
+    const name = watched.length === 1 ? `“${watched[0].title}”` : `${watched.length} series`;
+    return appConfirm(`Moving ${name} to ${status} erases the watched episodes. This cannot be undone.`, { title: "Erase watched episodes?", confirmLabel: "Erase", danger: true });
+  }
   function setItemStatus(item, status) {
     if (!item || item.status === status) return;
     if (item.category === "series") {
@@ -6087,6 +6119,8 @@
       if (!allowed.includes(status)) return;
     } else if (item.category === "movie" && ![roles.queued, roles.dropped, roles.done, ...(statusOptions.custom.movie || [])].includes(status)) return;
     item.status = status; item.updatedAt = Date.now();
+    // Picking a status by hand restarts the idle clock, so the automatic On Hold / Dropped rule does not undo it at once.
+    if (item.category === "series" && status !== roles.queued && Number(item.progress) > 0) item.lastProgressAt = Date.now();
     // Completed movie = fully watched: fill the runtime so the bar, percentage and "left" time update too.
     if (item.category === "movie" && status === roles.done) {
       const runtime = Number(item.goal) || Number(item.facts?.runtimeMinutes) || Number(item.facts?.totalMinutes) || 0;
@@ -6239,7 +6273,7 @@
           if (prefs.backupBeforeDestructive) exportList({ silent: true });
           if (!moveToTrash(target)) return;
           recordLibraryChange("removed", `Removed ${target.title}.`, [target.id]); items = items.filter(entry => entry.id !== target.id); itemIndexItems = null; persist({ removed: [target.id] }); render(); toast("Entry removed.");
-        } else if (action !== "cancel") { setItemStatus(target, action); render(); toast(`Marked as ${action}.`); }
+        } else if (action !== "cancel") { if (!(await confirmSeriesReset([target], action))) return; setItemStatus(target, action); render(); toast(`Marked as ${action}.`); }
       });
     }
     dialog.dataset.itemId = id;
@@ -6357,6 +6391,8 @@
   function setPreference(key, value) {
     if (key === "appLock" || key === "releaseReminders") { window.SplitAppCompanion?.toggle(key, value); return; }
     prefs[key] = value;
+    // Moving the speed slider selects the custom speed it sets.
+    if (key === "animationCustom") { prefs.animationCustom = Number(value) || 100; prefs.animationSpeed = "custom"; }
     if (key === "detailCacheMode") {
       if (!['javascript', 'rust', 'combined'].includes(value)) prefs.detailCacheMode = "combined";
       applyLibraryMemoryThreshold(prefs.libraryMemory);
@@ -6410,7 +6446,7 @@
       animationSpeed: { off: "pause", fast: "zap", normal: "gauge", slow: "turtle" },
       dateFormat: { auto: "globe", dmy: "calendar", mdy: "calendar", iso: "calendar-days", long: "calendar-check" },
       imageStorage: { all: "images", posters: "image", online: "cloud-off" },
-      pageTransition: { slide: "move-right", fade: "cloud", zoom: "zoom-in", none: "ban" },
+      pageTransition: { slide: "move-right", fade: "cloud", zoom: "zoom-in", lift: "arrow-up", reveal: "chevrons-down", none: "ban" },
       sheetAnimation: { slide: "panel-bottom", fade: "cloud", scale: "maximize-2" },
       pressEffect: { shrink: "pointer", fade: "scan-eye", none: "pointer-off" },
       progressStyle: { smooth: "waves", snappy: "zap", spring: "activity" },
@@ -6441,7 +6477,7 @@
       bottomBarStyle: { "icon-color": "Tint the selected icon with a soft accent tile.", underline: "Mark the selected destination with an accent line.", pill: "Fill the selected destination with the accent color.", minimal: "Use the accent color without an icon tile." },
       bottomBarLabels: { "icons-labels": "Show the icon and destination name.", "icons-only": "Show destination icons without names.", "labels-only": "Show destination names without icons." },
       animationSpeed: { off: "Disable app motion.", fast: "Use short transitions.", normal: "Use the standard transition timing.", slow: "Use longer, more relaxed transitions." },
-      pageTransition: { slide: "Move the new page in from the navigation direction.", fade: "Fade the new page in.", zoom: "Fade and gently scale the new page in.", none: "Change pages without a transition." },
+      pageTransition: { slide: "Move the new page in from the navigation direction.", fade: "Fade the new page in.", zoom: "Fade and gently scale the new page in.", lift: "Raise the new page from below.", reveal: "Uncover the new page from the top.", none: "Change pages without a transition." },
       sheetAnimation: { slide: "Slide menus up from the bottom.", fade: "Fade menus in and out.", scale: "Fade and scale menus in and out." },
       pressEffect: { shrink: "Scale controls down slightly while pressed.", fade: "Fade controls briefly while pressed.", none: "Keep controls still while pressed." },
       progressStyle: { smooth: "Use a smooth ease-out movement.", snappy: "Use a short, quick movement.", spring: "Use a soft spring-like finish." },
@@ -6633,6 +6669,22 @@
     // of tiny commits even though all decoded blobs are already in memory.
     try { if (writes.length) await window.SplitAppIDB?.putThumbs?.(writes); } catch (_) {}
   }
+  // Fills what an existing title is missing from its backup copy. Anything already tracked on this device is kept.
+  function restoreWatchData(existing, imported) {
+    const patch = {}, untouched = !Number(existing.progress) && !(existing.watchedEpisodeIds || []).length;
+    if (untouched) {
+      if (imported.watchedEpisodeIds?.length) patch.watchedEpisodeIds = [...imported.watchedEpisodeIds];
+      if (existing.status === defaultStatus(existing.category) && imported.status && imported.status !== existing.status) patch.status = imported.status;
+      if (imported.lastProgressAt) patch.lastProgressAt = imported.lastProgressAt;
+    }
+    for (const field of ["review", "notes", "rewatchCount", "lastRewatchedAt", "whereToWatchUrl", "tags"]) {
+      const have = existing[field], value = imported[field];
+      if ((!have || (Array.isArray(have) && !have.length)) && value && !(Array.isArray(value) && !value.length)) patch[field] = value;
+    }
+    const notes = { ...(imported.episodeNotes || {}), ...(existing.episodeNotes || {}) };
+    if (Object.keys(notes).length > Object.keys(existing.episodeNotes || {}).length) patch.episodeNotes = notes;
+    return patch;
+  }
   async function importList(file) {
     if (!file) return;
     recordLog("info", `Library import started: ${file.name || "unnamed file"} (${Number(file.size) || 0} bytes).`);
@@ -6731,7 +6783,7 @@
         if (Array.isArray(nativePatchPlans)) for (const field of ["favorite", "progress", "goal"]) if (empty(existing[field]) && !empty(imported[field])) patch[field] = imported[field];
         if (!Array.isArray(nativePatchPlans)) for (const field of [...fillFields, "localThumbnailData", "localPortraitData", "localLandscapeData"]) if (empty(existing[field]) && !empty(imported[field])) patch[field] = imported[field];
         for (const field of ["localThumbnailData", "localPortraitData", "localLandscapeData"]) if (empty(existing[field]) && !empty(imported[field])) patch[field] = imported[field];
-        // Keep ScreenMark's episode checklist and per-episode notes when filling an existing title.
+        Object.assign(patch, restoreWatchData(existing, imported));
         if (Object.keys(patch).length || imported._transferImagesPending) patches.push({ item: existing, patch, transferImages: imported._transferImagesPending || null });
       }
       const duplicateKey = title => String(title || "").toLocaleLowerCase().replace(/^the\s+/, "").replace(/\b(definitive|complete|ultimate|deluxe|enhanced|special|gold|standard|anniversary|remastered|remaster|edition|extended|director'?s cut|remake)\b/g, " ").replace(/[^\p{L}\p{N}]+/gu, " ").replace(/\s+/g, " ").trim();
@@ -6769,8 +6821,13 @@
         for (const collision of collisions) if (!keepIds.has(collision.item.id)) fresh.splice(fresh.indexOf(collision.item), 1);
       }
       const freshIds = new Set(fresh.map(item => item.id));
-      let importedHistory = (Array.isArray(data.history) ? data.history : []).filter(entry => entry && idMap.has(String(entry.itemId)) && freshIds.has(idMap.get(String(entry.itemId)))).map(entry => ({ ...entry, itemId: idMap.get(String(entry.itemId)) }));
-      if (!importedHistory.length) importedHistory = fresh.filter(item => trackedStatuses.includes(item.status)).map(item => ({ itemId: item.id, title: item.title, action: item.status, status: item.status, at: item.updatedAt }));
+      // History also follows titles that were already in the library, without repeating entries they already have.
+      const matchedIds = new Map(normalized.map((imported, index) => [imported.id, matched[index]?.id]).filter(row => row[1] != null));
+      const historyKey = entry => `${entry.itemId}|${entry.action}|${Number(entry.at) || Date.parse(entry.at) || 0}`;
+      const knownHistory = new Set(history.map(historyKey));
+      const matchedExisting = new Set(matchedIds.values());
+      let importedHistory = (Array.isArray(data.history) ? data.history : []).filter(entry => entry && idMap.has(String(entry.itemId))).map(entry => { const id = idMap.get(String(entry.itemId)); return { ...entry, itemId: matchedIds.get(id) ?? id }; }).filter(entry => freshIds.has(entry.itemId) || (matchedExisting.has(entry.itemId) && !knownHistory.has(historyKey(entry))));
+      if (!importedHistory.some(entry => freshIds.has(entry.itemId))) importedHistory = importedHistory.concat(fresh.filter(item => trackedStatuses.includes(item.status)).map(item => ({ itemId: item.id, title: item.title, action: item.status, status: item.status, at: item.updatedAt })));
       items = [...fresh, ...items]; itemIndexItems = null;
       for (const { item, patch } of patches) {
         Object.assign(item, patch, { updatedAt: Object.keys(patch).length ? Date.now() : item.updatedAt });
@@ -6782,7 +6839,7 @@
         ...patches.filter(row => row.transferImages).map(row => [String(row.item.id), row.transferImages])
       ]);
       restoredArtItems.forEach(item => { delete item._transferImagesPending; });
-      if (data.preferences && typeof data.preferences === "object" && !Array.isArray(data.preferences)) Object.assign(prefs, window.SplitAppBackend?.keepSecrets?.(data.preferences, prefs) ?? data.preferences);
+      if (data.preferences && typeof data.preferences === "object" && !Array.isArray(data.preferences)) { const incoming = withLocalStatuses(data.preferences); Object.assign(prefs, window.SplitAppBackend?.keepSecrets?.(incoming, prefs) ?? incoming); }
       refreshSourceRegistry(); normalizeNavigationPrefs(); applyPreferences();
       for (const [field, key] of [["avatar", "screenmark_profile_avatar"], ["cover", "screenmark_profile_cover"]]) {
         if (/^data:image\//i.test(String(data.profileImages?.[field] || ""))) { try { localStorage.setItem(key, data.profileImages[field]); } catch (_) {} }
@@ -6815,7 +6872,7 @@
     } catch (error) { recordLog("error", `Library import failed: ${error.message || "Could not import this file."}`); importProgress(error.message || "Could not import this file.", null, { done: true, error: true }); toast(error.message || "Could not import this file."); }
   }
   function resetAnimations() {
-    ["reduceMotion", "animationSpeed", "pageTransition", "sheetAnimation", "pressEffect", "progressAnimation", "progressStyle", "skeletonShimmer", "placeholderAnimation"].forEach(key => { prefs[key] = JSON.parse(JSON.stringify(prefsDefaults[key])); });
+    ["reduceMotion", "tabAnimation", "animationSpeed", "pageTransition", "sheetAnimation", "pressEffect", "progressAnimation", "progressStyle", "skeletonShimmer", "placeholderAnimation"].forEach(key => { prefs[key] = JSON.parse(JSON.stringify(prefsDefaults[key])); });
     persist({ meta: true }); applyPreferences(); render(); toast("Animation settings restored.");
   }
   function previewAnimations() {
@@ -6919,9 +6976,13 @@
     if (detailStatus) {
       const item = itemById(detailItemId);
       if (item) {
-        setItemStatus(item, detailStatus.dataset.detailStatusBtn);
-        detailStatus.parentElement.querySelectorAll("[data-detail-status-btn]").forEach(button => button.classList.toggle("active", button === detailStatus));
-        if (item.category === "movie") render();
+        const status = detailStatus.dataset.detailStatusBtn;
+        confirmSeriesReset([item], status).then(ok => {
+          if (!ok) return;
+          setItemStatus(item, status);
+          detailStatus.parentElement.querySelectorAll("[data-detail-status-btn]").forEach(button => button.classList.toggle("active", button === detailStatus));
+          render();
+        });
       }
       return;
     }
@@ -8324,14 +8385,16 @@
       dialog = document.createElement("dialog"); dialog.id = "select-status-dialog"; dialog.className = "choice-dialog select-status-dialog";
       dialog.innerHTML = `<div class="choice-dialog-header"><h2>Set status for ${rows.length}</h2></div><div class="select-status-list">${names.map(name => `<button type="button" data-status-pick="${esc(name)}"><i data-lucide="${statusIcon(name)}" aria-hidden="true"></i><span>${esc(name)}</span></button>`).join("") || "<p>No shared statuses.</p>"}</div><div class="choice-dialog-actions"><button type="button" class="button secondary" data-status-cancel><i data-lucide="x" aria-hidden="true"></i><span>Cancel</span></button></div>`;
       document.body.appendChild(dialog); window.lucide?.createIcons?.({ root: dialog, attrs: { "aria-hidden": "true" } });
-      dialog.addEventListener("click", event => {
+      dialog.addEventListener("click", async event => {
         if (event.target === dialog || event.target.closest("[data-status-cancel]")) { dialog.close(); dialog.remove(); return; }
         const pick = event.target.closest("[data-status-pick]"); if (!pick) return;
         const name = pick.dataset.statusPick;
         // The same rules as changing one title: history, movie progress, and statuses a title cannot take.
+        dialog.close();
+        if (!(await confirmSeriesReset(rows, name))) { dialog.remove(); return; }
         let skipped = 0;
         rows.forEach(item => { setItemStatus(item, name); if (item.status !== name) skipped++; });
-        dialog.close(); dialog.remove(); render(); toast(skipped ? `Status set to ${name}. ${skipped} ${skipped === 1 ? "title" : "titles"} cannot take that status.` : `Status set to ${name}.`);
+        dialog.remove(); render(); toast(skipped ? `Status set to ${name}. ${skipped} ${skipped === 1 ? "title" : "titles"} cannot take that status.` : `Status set to ${name}.`);
       });
       dialog.showModal();
     }

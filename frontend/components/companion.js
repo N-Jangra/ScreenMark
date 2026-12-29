@@ -3,7 +3,8 @@
   const plugin = () => window.Capacitor?.Plugins?.Companion;
   let host = null, timer = 0, sentReminders = "", sentWidget = "";
   const DAY_HOUR = 9; // reminders fire at 9 in the morning, local time
-  const finished = item => /^(completed|dropped)$/i.test(String(item.status || ""));
+  // A completed series can still get a new season; a completed film or game has nothing left to announce.
+  const finished = item => new RegExp(item.category === "series" ? "^dropped$" : "^(completed|dropped)$", "i").test(String(item.status || ""));
 
   // A full calendar date only ("2027-03-05", "5 Mar, 2027"); a bare year or month is not enough to remind on.
   const dayOf = value => {
