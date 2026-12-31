@@ -9,7 +9,7 @@ const vm = require("node:vm");
 const read = file => fs.readFileSync(path.join(__dirname, "../frontend/backend/features", file), "utf8");
 const json = (value, status = 200) => new Response(JSON.stringify(value), { status, headers: { "content-type": "application/json" } });
 
-// Fixtures follow the Jikan v4 response shapes (api.jikan.moe is unreachable from CI, so the live API cannot be probed here).
+// Fixtures follow the Jikan v4 response shapes (served by api.tenrai.org).
 const images = { jpg: { image_url: "https://cdn.myanimelist.net/a.jpg", large_image_url: "https://cdn.myanimelist.net/a-l.jpg" }, webp: { image_url: "https://cdn.myanimelist.net/a.webp", large_image_url: "https://cdn.myanimelist.net/a-l.webp" } };
 const anime = { mal_id: 1, url: "https://myanimelist.net/anime/1", title: "Cowboy Bebop", title_english: "Cowboy Bebop", type: "TV", episodes: 26, status: "Finished Airing", aired: { from: "1998-04-03T00:00:00+00:00", string: "Apr 3, 1998 to Apr 24, 1999" }, duration: "24 min per ep", score: 8.75, rank: 46, year: 1998, season: "spring", synopsis: "In the year 2071...", images, genres: [{ name: "Action" }], themes: [{ name: "Space" }], studios: [{ name: "Sunrise" }], producers: [], rating: "R - 17+" };
 
@@ -18,16 +18,16 @@ function fetchFor(calls, { down = false } = {}) {
     const target = new URL(String(url)); calls.push(target.pathname + target.search);
     if (down) throw new TypeError("fetch failed");
     const p = target.pathname;
-    if (p === "/v4/anime" ) return json({ data: [{ ...anime }, { ...anime, mal_id: 5, title: "Cowboy Bebop: The Movie", type: "Movie" }] });
-    if (p === "/v4/anime/1/full") return json({ data: anime });
-    if (p === "/v4/anime/1/characters") return json({ data: [{ role: "Main", character: { mal_id: 3, name: "Spike Spiegel", url: "https://myanimelist.net/character/3", images }, voice_actors: [{ language: "Japanese", person: { mal_id: 11, name: "Yamadera, Kouichi", images, url: "https://myanimelist.net/people/11" } }] }] });
-    if (p === "/v4/anime/1/staff") return json({ data: [{ positions: ["Director"], person: { mal_id: 21, name: "Watanabe, Shinichiro", images, url: "https://myanimelist.net/people/21" } }] });
-    if (p === "/v4/anime/1/pictures") return json({ data: [{ jpg: { large_image_url: "https://cdn.myanimelist.net/p1.jpg" }, webp: { large_image_url: "https://cdn.myanimelist.net/p1.webp" } }] });
-    if (p === "/v4/anime/1/recommendations") return json({ data: [{ entry: { mal_id: 205, title: "Samurai Champloo", images } }] });
-    if (p === "/v4/anime/1/episodes") return json({ data: [{ mal_id: 1, title: "Asteroid Blues", aired: "1998-04-03T00:00:00+00:00", score: 4.3 }, { mal_id: 2, title: "Stray Dog Strut", aired: "1998-04-10T00:00:00+00:00", score: 4.1 }], pagination: { has_next_page: false } });
-    if (p === "/v4/people/11/full") return json({ data: { mal_id: 11, name: "Yamadera, Kouichi", url: "https://myanimelist.net/people/11", images, about: "Voice actor.", voices: [{ role: "Main", character: { mal_id: 3, name: "Spike Spiegel", images }, anime: { mal_id: 1, title: "Cowboy Bebop", images } }], anime: [] } });
-    if (p === "/v4/characters/3/full") return json({ data: { mal_id: 3, name: "Spike Spiegel", url: "https://myanimelist.net/character/3", images, about: "A bounty hunter.", anime: [{ role: "Main", anime: { mal_id: 1, title: "Cowboy Bebop", images } }], voices: [{ language: "Japanese", person: { mal_id: 11, name: "Yamadera, Kouichi", images } }] } });
-    if (p === "/v4/anime/1/episodes/1") return json({ data: { mal_id: 1, title: "Asteroid Blues", synopsis: "Spike and Jet chase a bounty.", aired: "1998-04-03T00:00:00+00:00", score: 4.3, duration: 1440 } });
+    if (p === "/v1/anime" ) return json({ data: [{ ...anime }, { ...anime, mal_id: 5, title: "Cowboy Bebop: The Movie", type: "Movie" }] });
+    if (p === "/v1/anime/1/full") return json({ data: anime });
+    if (p === "/v1/anime/1/characters") return json({ data: [{ role: "Main", character: { mal_id: 3, name: "Spike Spiegel", url: "https://myanimelist.net/character/3", images }, voice_actors: [{ language: "Japanese", person: { mal_id: 11, name: "Yamadera, Kouichi", images, url: "https://myanimelist.net/people/11" } }] }] });
+    if (p === "/v1/anime/1/staff") return json({ data: [{ positions: ["Director"], person: { mal_id: 21, name: "Watanabe, Shinichiro", images, url: "https://myanimelist.net/people/21" } }] });
+    if (p === "/v1/anime/1/pictures") return json({ data: [{ jpg: { large_image_url: "https://cdn.myanimelist.net/p1.jpg" }, webp: { large_image_url: "https://cdn.myanimelist.net/p1.webp" } }] });
+    if (p === "/v1/anime/1/recommendations") return json({ data: [{ entry: { mal_id: 205, title: "Samurai Champloo", images } }] });
+    if (p === "/v1/anime/1/episodes") return json({ data: [{ mal_id: 1, title: "Asteroid Blues", aired: "1998-04-03T00:00:00+00:00", score: 4.3 }, { mal_id: 2, title: "Stray Dog Strut", aired: "1998-04-10T00:00:00+00:00", score: 4.1 }], pagination: { has_next_page: false } });
+    if (p === "/v1/people/11/full") return json({ data: { mal_id: 11, name: "Yamadera, Kouichi", url: "https://myanimelist.net/people/11", images, about: "Voice actor.", voices: [{ role: "Main", character: { mal_id: 3, name: "Spike Spiegel", images }, anime: { mal_id: 1, title: "Cowboy Bebop", images } }], anime: [] } });
+    if (p === "/v1/characters/3/full") return json({ data: { mal_id: 3, name: "Spike Spiegel", url: "https://myanimelist.net/character/3", images, about: "A bounty hunter.", anime: [{ role: "Main", anime: { mal_id: 1, title: "Cowboy Bebop", images } }], voices: [{ language: "Japanese", person: { mal_id: 11, name: "Yamadera, Kouichi", images } }] } });
+    if (p === "/v1/anime/1/episodes/1") return json({ data: { mal_id: 1, title: "Asteroid Blues", synopsis: "Spike and Jet chase a bounty.", aired: "1998-04-03T00:00:00+00:00", score: 4.3, duration: 1440 } });
     return json({ data: null }, 404);
   };
 }
@@ -75,12 +75,12 @@ test("Jikan person, character and episode pages load", async () => {
   assert.equal(episode.title, "Asteroid Blues"); assert.match(episode.description, /bounty/);
 });
 
-test("while api.jikan.moe is unreachable, search and details come from AniList by MAL id and the breaker stops repeated waits", async () => {
+test("while api.tenrai.org is unreachable, search and details come from AniList by MAL id and the breaker stops repeated waits", async () => {
   const calls = [];
   const anilistMedia = { id: 16, idMal: 1, title: { romaji: "Cowboy Bebop", english: "Cowboy Bebop" }, coverImage: { large: "https://s4.anilist.co/a.jpg" }, startDate: { year: 1998 }, averageScore: 86, episodes: 26, format: "TV", genres: ["Action"], siteUrl: "https://anilist.co/anime/16" };
   const handler = async (url, options = {}) => {
     const target = new URL(String(url)); calls.push(target.hostname);
-    if (target.hostname === "api.jikan.moe") throw new TypeError("fetch failed");
+    if (target.hostname === "api.tenrai.org") throw new TypeError("fetch failed");
     if (target.hostname === "graphql.anilist.co") {
       const body = JSON.parse(options.body || "{}");
       if (/idMal:\$m/.test(body.query)) return json({ data: { Media: { id: 16 } } });
@@ -93,10 +93,10 @@ test("while api.jikan.moe is unreachable, search and details come from AniList b
   const rows = await window.SplitAppDiscovery.searchSource("bebop", "series", settings && { ...settings, metadataSources: { jikan: true, anilist: true } }, "jikan");
   assert.equal(rows.length, 1, "only titles with a MyAnimeList id are offered");
   assert.equal(rows[0].source, "jikan"); assert.equal(rows[0].providerId, "1"); assert.equal(rows[0].via, "AniList");
-  const before = calls.filter(host => host === "api.jikan.moe").length;
+  const before = calls.filter(host => host === "api.tenrai.org").length;
   const again = await window.SplitAppDiscovery.searchSource("bebop", "series", { ...settings, metadataSources: { jikan: true, anilist: true } }, "jikan");
   assert.equal(again.length, 1);
-  assert.equal(calls.filter(host => host === "api.jikan.moe").length, before, "the breaker keeps later calls off the dead host");
+  assert.equal(calls.filter(host => host === "api.tenrai.org").length, before, "the breaker keeps later calls off the dead host");
   const d = await window.SplitAppDetails.load({ metadataSource: "jikan", providerId: "1", category: "series", title: "Cowboy Bebop" }, { ...settings, metadataSources: { jikan: true, anilist: true } });
   assert.equal(d.title, "Cowboy Bebop");
   assert.equal(d.source, "MyAnimeList (via AniList)");
@@ -104,6 +104,18 @@ test("while api.jikan.moe is unreachable, search and details come from AniList b
 });
 
 test("Jikan fails with a clear message when the host is down and AniList does not know the title either", async () => {
-  const window = load(async url => { const target = new URL(String(url)); if (target.hostname === "api.jikan.moe") throw new TypeError("fetch failed"); return json({ data: { Media: null } }); });
+  const window = load(async url => { const target = new URL(String(url)); if (target.hostname === "api.tenrai.org") throw new TypeError("fetch failed"); return json({ data: { Media: null } }); });
   await assert.rejects(window.SplitAppDetails.load({ metadataSource: "jikan", providerId: "123", category: "series", title: "X" }, { ...settings, metadataSources: { jikan: true, anilist: true } }), /unreachable from this network/);
+});
+
+test("a Jikan server error (5xx) falls back to AniList; a 4xx answer does not", async () => {
+  let status = 504;
+  const window = load(async url => {
+    if (new URL(String(url)).hostname === "api.tenrai.org") return new Response("{}", { status });
+    return json({ data: { Page: { media: [{ id: 5, idMal: 1, title: { romaji: "Cowboy Bebop" }, format: "TV", coverImage: {} }] } } });
+  });
+  const search = query => window.SplitAppDiscovery.searchSource(query, "series", { ...settings, metadataSources: { jikan: true, anilist: true }, bypassSourceHealth: true }, "jikan");
+  assert.equal((await search("bebop"))[0].via, "AniList");
+  status = 400;
+  await assert.rejects(search("trigun"));
 });

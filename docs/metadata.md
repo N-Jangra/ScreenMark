@@ -6,7 +6,7 @@ The registry in `frontend/backend/features/metadata.js` is the source of truth. 
 |---|---|---|---|
 | `tvmaze` | TVmaze | TV series | No |
 | `anilist` | AniList | TV series (anime), Movies (anime) | No |
-| `jikan` | MyAnimeList (Jikan) | TV series (anime), Movies (anime) | No |
+| `jikan` | MyAnimeList (Tenrai) | TV series (anime), Movies (anime) | No |
 | `kitsu` | Kitsu | TV series (anime), Movies (anime) | No |
 | `tmdb` | The Movie Database | Movies, TV series | Yes |
 | `tvdb` | TheTVDB | Movies, TV series | Yes |
@@ -20,7 +20,7 @@ Suggestions on Discover also use TVmaze schedules and the public iTunes top-movi
 
 - **TVmaze:** poster, summary, genres, status, network and country, schedule, runtime, language, season and episode counts, cast carousel, a full episode guide (tap to mark watched), links to the official site, TVmaze, IMDb and TheTVDB.
 - **AniList:** cover and banner, description, format, status, studio, episodes and duration, score, popularity, tags, characters, staff, relations and recommendations, trailer and external links. For anime series, ScreenMark uses AniList's MyAnimeList ID to fetch titled episode records from Tenrai's read-only public anime catalogue, including paginated guides. Requests are serialized and paced, with one retry for transient failures. If no usable guide is returned, ScreenMark tries alternate AniList titles against TVmaze and accepts only exact, unambiguous matches, preferring the matching release year. Tenrai is an unofficial beta public service and can be unavailable; the AniList overview and episode count remain available when no guide provider responds.
-- **MyAnimeList (Jikan):** anime and movie details, synopsis, genres, score, studios, producers, cast/voice actors, characters and a paginated episode guide. Voice actor, character and episode cards open in ScreenMark detail pages. Jikan requests are paced and retry once after rate limiting.
+- **MyAnimeList (Tenrai):** anime and movie details, synopsis, genres, score, studios, producers, cast/voice actors, characters and a paginated episode guide. Voice actor, character and episode cards open in ScreenMark detail pages. Jikan requests are paced and retry once after rate limiting.
 - **Kitsu:** anime and movie details, synopsis, genre, rating and a paginated episode guide. Episode cards open in ScreenMark detail pages. Kitsu does not expose every cast or character relationship for every title, so those sections appear only when available from the selected provider.
 - **OMDb:** plot, poster, rated, runtime, genre, director, writer, cast, language, country, awards, Metascore, Rotten Tomatoes and IMDb ratings and votes, seasons, box office, production. An invalid key shows "OMDb rejected your API key". Missing season endpoints are skipped while the rest of the title details load.
 - **TMDB:** movie and series details, season and episode guides, cast and crew, episode stills, ratings and person credits. Missing season endpoints (including unavailable specials) are skipped while the rest of the title details load. Add a TMDB API key in Metadata Sources.
@@ -64,18 +64,18 @@ Settings → Metadata Sources → a source's ⚙ page stores `preferences.source
 ## Source behavior notes (0.1.5 review)
 
 - **IMDb** reads the public title page, then enriches it by IMDb id: TVmaze (`/lookup/shows?imdb=`, no key), TMDB (`/find`) or OMDb. If the page is blocked, the same catalogue supplies the whole title and its episode pages fall back to the saved guide / OMDb.
-- **Jikan** is queued (about 3 requests per second) and trips a 3-minute fast-fail breaker after two network-level failures, because `api.jikan.moe` is intermittently unreachable.
+- **Tenrai** is queued (2 requests per second, within Tenrai's 120 per minute) and trips a 3-minute fast-fail breaker after two network-level failures, in case `api.tenrai.org` is unreachable; the public Jikan API closed on 1 October 2026.
 - **Kitsu** pages are limited to 20 rows; characters / staff come from `mediaCharacters` / `mediaStaff` joins.
 - **TheTVDB** exposes no user rating and no episode scores, so those sections are hidden; specials (season 0) are not part of the guide.
 - **Developer probe:** `ROOT=$PWD OMDB=… TMDB=… TVDB=… PLAN='[["tmdb","series","breaking bad","Breaking Bad"]]' DEEP=1 node tests/tools/probe-sources.js` loads real data through the app's own loaders; `tests/tools/probe-discover.js` checks every Discover shelf and search.
-- **Jikan fallback:** if `api.jikan.moe` cannot be reached (it is a single host that some networks cannot connect to), Jikan search, Discover shelves and details are served from AniList by MAL id, labelled "via AniList"; person / character / episode pages from before the outage may still need Jikan.
+- **Tenrai fallback:** if `api.tenrai.org` cannot be reached, Tenrai search, Discover shelves and details are served from AniList by MAL id, labelled "via AniList"; person / character / episode pages from before the outage may still need Jikan.
 
 ## Cast, crew and character pages by source (0.1.12)
 
 | Source | Cast / crew card opens | Notes |
 |---|---|---|
 | TVmaze | TVmaze person (series, crew credits, guest appearances) and character pages | Guest appearances render as an episode list. |
-| AniList / Jikan / Kitsu | The source's own staff, voice-actor and character pages | Person ids are prefixed (`anilist-staff:`, `jikan-person:`, `kitsu-person:`) and the page checks that source, not the parent title's. |
+| AniList / Tenrai / Kitsu | The source's own staff, voice-actor and character pages | Person ids are prefixed (`anilist-staff:`, `jikan-person:`, `kitsu-person:`) and the page checks that source, not the parent title's. |
 | TMDB / TheTVDB | `tmdb:` / `tvdb:` person pages with filmography | Need the source's API key. |
 | IMDb | `imdb:nm…` profile scraped from the IMDb name page | If IMDb blocks the page, the TMDB profile (with a key) is used, then the catalogue's profile labelled "IMDb (via …)" linking to the IMDb page, then a basic profile. When IMDb blocks the title itself, people are still looked up on IMDb by name through IMDb's name-suggestion service. |
 | Rotten Tomatoes | `rt-celebrity:<slug>` profile read from the person's Rotten Tomatoes page | Portrait, birthday, birthplace, highest/lowest rated, biography, Photos gallery and movie credits (structured data lists movies only; placeholder artwork is replaced by the page's poster tile when present). Photos are shown whole on the first page; only credits are paged. |

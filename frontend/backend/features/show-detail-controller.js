@@ -85,13 +85,13 @@
   let jikanDownUntil = 0, jikanNetworkFailures = 0;
   const jikanGet = (url, settings = {}) => {
     const request = jikanTail.then(async () => {
-      const wait = Math.max(0, 360 - (Date.now() - jikanLastRequestAt));
+      const wait = Math.max(0, 500 - (Date.now() - jikanLastRequestAt));
       if (wait) await new Promise(resolve => setTimeout(resolve, wait));
       jikanLastRequestAt = Date.now();
-      // api.jikan.moe is often unreachable (outage, IPv6-only route, blocked network). After two network-level failures in a
+      // The host can be unreachable (outage, blocked network). After two network-level failures in a
       // row, fail fast for a few minutes instead of making every screen wait out a 25 s timeout.
-      if (Date.now() < jikanDownUntil) throw Object.assign(new Error("MyAnimeList (Jikan) is unreachable right now. Try again in a few minutes or use another source."), { jikanDown: true });
-      try { const data = await get(url, { timeoutMs: 8000, ...settings }); jikanNetworkFailures = 0; return data; }
+      if (Date.now() < jikanDownUntil) throw Object.assign(new Error("MyAnimeList (Tenrai) is unreachable right now. Try again in a few minutes or use another source."), { jikanDown: true });
+      try { const data = await get(url, { timeoutMs: 8000, connectTimeoutMs: 4000, ...settings }); jikanNetworkFailures = 0; return data; }
       catch (error) {
         if (!error?.status && !/HTTPS|invalid|credentials/i.test(String(error?.message))) { jikanNetworkFailures += 1; if (jikanNetworkFailures >= 1) jikanDownUntil = Date.now() + 3 * 60 * 1000; }
         if (Number(error?.status) !== 429) throw error;
@@ -107,7 +107,7 @@
     const cap = 1200, maxPages = 12, rows = [];
     for (let page = 1; page <= maxPages && rows.length < cap; page++) {
       let response;
-      try { response = await jikanGet(`https://api.jikan.moe/v4/anime/${animeId}/episodes?page=${page}`, settings); }
+      try { response = await jikanGet(`https://api.tenrai.org/v1/anime/${animeId}/episodes?page=${page}`, settings); }
       catch (_) { break; }
       const pageRows = Array.isArray(response?.data) ? response.data : [];
       if (!pageRows.length) break;
@@ -387,29 +387,29 @@
       });
     },
 
-    // ---- MyAnimeList through Jikan ----
+    // ---- MyAnimeList through Tenrai ----
     jikan: async (item, s) => {
-      // api.jikan.moe is unreachable from some networks: when it cannot be reached, load the same MyAnimeList title from AniList (by MAL id).
+      // When Tenrai cannot be reached, load the same MyAnimeList title from AniList (by MAL id).
       let first;
-      try { first = await jikanGet(`https://api.jikan.moe/v4/anime/${encode(item.providerId)}/full`, s); }
+      try { first = await jikanGet(`https://api.tenrai.org/v1/anime/${encode(item.providerId)}/full`, s); }
       catch (error) {
-        if (error?.status) throw error;
+        if (error?.status && Number(error.status) < 500) throw error;
         const lookup = await get("https://graphql.anilist.co", { ...s, method: "POST", headers: POST_JSON, body: JSON.stringify({ query: "query($m:Int){Media(idMal:$m,type:ANIME){id}}", variables: { m: Number(item.providerId) } }) }).catch(() => null);
         const anilistId = lookup?.data?.Media?.id;
-        if (!anilistId) throw new Error(`MyAnimeList (Jikan) is unreachable from this network (${String(error?.message || error).slice(0, 120)}) and AniList has no copy of this title. Try again later or switch the title's source.`);
+        if (!anilistId) throw new Error(`MyAnimeList (Tenrai) is unreachable from this network (${String(error?.message || error).slice(0, 120)}) and AniList has no copy of this title. Try again later or switch the title's source.`);
         const alt = await loaders.anilist({ ...item, metadataSource: "anilist", providerId: String(anilistId) }, s);
         const links = [{ label: "MyAnimeList", url: `https://myanimelist.net/anime/${encode(item.providerId)}` }, ...(alt.links || [])];
         return { ...alt, links, url: `https://myanimelist.net/anime/${encode(item.providerId)}`, source: "MyAnimeList (via AniList)", facts: { ...alt.facts, source: "jikan" } };
       }
       const id = encode(item.providerId), response = first, anime = response.data;
-      if (!anime) throw new Error("Jikan could not load this anime.");
+      if (!anime) throw new Error("Tenrai could not load this anime.");
       const title = anime.title_english || anime.title || item.title || "Anime";
       const [characterResponse, episodeResponse, staffResponse, pictureResponse, recommendationResponse] = s.background ? [{ data: [] }, { data: [] }, { data: [] }, { data: [] }, { data: [] }] : await Promise.all([
-        jikanGet(`https://api.jikan.moe/v4/anime/${id}/characters`, s).catch(() => ({ data: [] })),
+        jikanGet(`https://api.tenrai.org/v1/anime/${id}/characters`, s).catch(() => ({ data: [] })),
         item.category === "series" ? jikanEpisodes(id, s).then(data => ({ data })) : Promise.resolve({ data: [] }),
-        jikanGet(`https://api.jikan.moe/v4/anime/${id}/staff`, s).catch(() => ({ data: [] })),
-        jikanGet(`https://api.jikan.moe/v4/anime/${id}/pictures`, s).catch(() => ({ data: [] })),
-        jikanGet(`https://api.jikan.moe/v4/anime/${id}/recommendations`, s).catch(() => ({ data: [] }))
+        jikanGet(`https://api.tenrai.org/v1/anime/${id}/staff`, s).catch(() => ({ data: [] })),
+        jikanGet(`https://api.tenrai.org/v1/anime/${id}/pictures`, s).catch(() => ({ data: [] })),
+        jikanGet(`https://api.tenrai.org/v1/anime/${id}/recommendations`, s).catch(() => ({ data: [] }))
       ]);
       const staffItems = (staffResponse.data || []).slice(0, 40).map(row => ({ title: row.person?.name || "Staff", meta: (row.positions || []).join(", "), image: row.person?.images?.jpg?.image_url || "", url: row.person?.url, ref: row.person?.mal_id ? { type: "person", id: `jikan-person:${row.person.mal_id}`, title: row.person.name, extra: { source: "jikan" } } : null }));
       const pictureItems = (pictureResponse.data || []).slice(0, 30).map((row, index) => ({ title: `Picture ${index + 1}`, image: row.webp?.large_image_url || row.jpg?.large_image_url || row.jpg?.image_url || "" })).filter(row => row.image);
@@ -933,11 +933,11 @@
     if (ref.type === "person") {
       const jikanPerson = String(ref.id).match(/^jikan-person:(\d+)$/), kitsuPerson = String(ref.id).match(/^kitsu-person:([^:]+)$/);
       if (jikanPerson) {
-        const personId = jikanPerson[1], person = (await jikanGet(`https://api.jikan.moe/v4/people/${personId}/full`, settings)).data;
-        if (!person) throw new Error("Jikan could not load this profile.");
+        const personId = jikanPerson[1], person = (await jikanGet(`https://api.tenrai.org/v1/people/${personId}/full`, settings)).data;
+        if (!person) throw new Error("Tenrai could not load this profile.");
         const media = (person.anime || []).slice(0, 40).map(row => ({ title: row.anime?.title || "Anime", meta: row.position || "", image: row.anime?.images?.jpg?.image_url || "", ref: row.anime?.mal_id ? { type: "show", id: row.anime.mal_id, title: row.anime.title, extra: { source: "jikan", category: "series" } } : null }));
         const roles = (person.voices || []).slice(0, 50).map(row => ({ title: row.character?.name || "Character", meta: [row.role, row.anime?.title].filter(Boolean).join(" · "), image: row.character?.images?.jpg?.image_url || "", ref: row.character?.mal_id ? { type: "character", id: `jikan-character:${row.character.mal_id}`, title: row.character.name, extra: { source: "jikan" } } : null }));
-        return { type: "person", source: "MyAnimeList (Jikan)", title: person.name || ref.title, image: person.images?.jpg?.image_url || "", url: person.url, description: clean(person.about || ""), facts: [["Birthday", person.birthday], ["Website", person.website_url], ["Favorites", person.favorites]].filter(([, value]) => value), sections: [{ title: "Anime credits", kind: "shows", items: media }, { title: "Voice roles", kind: "carousel", items: roles }].filter(section => section.items.length) };
+        return { type: "person", source: "MyAnimeList (Tenrai)", title: person.name || ref.title, image: person.images?.jpg?.image_url || "", url: person.url, description: clean(person.about || ""), facts: [["Birthday", person.birthday], ["Website", person.website_url], ["Favorites", person.favorites]].filter(([, value]) => value), sections: [{ title: "Anime credits", kind: "shows", items: media }, { title: "Voice roles", kind: "carousel", items: roles }].filter(section => section.items.length) };
       }
       if (kitsuPerson) {
         const personId = kitsuPerson[1], person = (await get(`https://kitsu.io/api/edge/people/${encode(personId)}`, settings)).data, attrs = person?.attributes || {};
@@ -1059,11 +1059,11 @@
     if (ref.type === "character") {
       const jikanCharacter = String(ref.id).match(/^jikan-character:(\d+)$/), kitsuCharacter = String(ref.id).match(/^kitsu-character:([^:]+)$/);
       if (jikanCharacter) {
-        const characterId = jikanCharacter[1], character = (await jikanGet(`https://api.jikan.moe/v4/characters/${characterId}/full`, settings)).data;
-        if (!character) throw new Error("Jikan could not load this character.");
+        const characterId = jikanCharacter[1], character = (await jikanGet(`https://api.tenrai.org/v1/characters/${characterId}/full`, settings)).data;
+        if (!character) throw new Error("Tenrai could not load this character.");
         const media = (character.anime || []).slice(0, 40).map(row => ({ title: row.anime?.title || "Anime", meta: row.role || "", image: row.anime?.images?.jpg?.image_url || "", ref: row.anime?.mal_id ? { type: "show", id: row.anime.mal_id, title: row.anime.title, extra: { source: "jikan", category: "series" } } : null }));
         const actors = (character.voices || []).slice(0, 30).map(row => ({ title: row.person?.name || "Voice actor", meta: row.language || "", image: row.person?.images?.jpg?.image_url || "", ref: row.person?.mal_id ? { type: "person", id: `jikan-person:${row.person.mal_id}`, title: row.person.name, extra: { source: "jikan" } } : null }));
-        return { type: "character", source: "MyAnimeList (Jikan)", title: character.name || ref.title, image: character.images?.jpg?.image_url || "", url: character.url, description: clean(character.about || ""), facts: character.name_kanji ? [["Name", character.name_kanji]] : [], sections: [{ title: "Voice actors", kind: "people", items: actors }, { title: "Appears in", kind: "shows", items: media }].filter(section => section.items.length) };
+        return { type: "character", source: "MyAnimeList (Tenrai)", title: character.name || ref.title, image: character.images?.jpg?.image_url || "", url: character.url, description: clean(character.about || ""), facts: character.name_kanji ? [["Name", character.name_kanji]] : [], sections: [{ title: "Voice actors", kind: "people", items: actors }, { title: "Appears in", kind: "shows", items: media }].filter(section => section.items.length) };
       }
       if (kitsuCharacter) {
         const characterId = kitsuCharacter[1], character = (await get(`https://kitsu.io/api/edge/characters/${encode(characterId)}`, settings)).data, attrs = character?.attributes || {};
@@ -1093,12 +1093,12 @@
     if (ref.type === "episode") {
       if (ref.extra?.source === "jikan") {
         const animeId = Number(ref.extra.animeId), episodeNumber = Number(ref.extra.number || ref.id);
-        if (!Number.isSafeInteger(animeId) || animeId <= 0 || !Number.isSafeInteger(episodeNumber) || episodeNumber <= 0) throw new Error("Jikan did not provide a valid episode reference.");
-        const episode = (await jikanGet(`https://api.jikan.moe/v4/anime/${animeId}/episodes/${episodeNumber}`, settings)).data;
-        if (!episode) throw new Error("Jikan could not load this episode.");
+        if (!Number.isSafeInteger(animeId) || animeId <= 0 || !Number.isSafeInteger(episodeNumber) || episodeNumber <= 0) throw new Error("Tenrai did not provide a valid episode reference.");
+        const episode = (await jikanGet(`https://api.tenrai.org/v1/anime/${animeId}/episodes/${episodeNumber}`, settings)).data;
+        if (!episode) throw new Error("Tenrai could not load this episode.");
         const row = episode.episode || episode, seriesTitle = ref.extra.series || "Anime";
         const series = [{ title: seriesTitle, meta: "Series", ref: { type: "show", id: animeId, title: seriesTitle, extra: { source: "jikan", category: ref.extra.category || "series" } } }];
-        return { type: "episode", source: "MyAnimeList (Jikan)", title: row.title || ref.title || `Episode ${episodeNumber}`, subtitle: `${seriesTitle} · Episode ${episodeNumber}`, image: row.images?.jpg?.image_url || "", url: row.url, description: clean(row.synopsis || ""), facts: [["Aired", row.aired?.from || row.aired], ["Rating", row.score ? `★ ${row.score}` : ""], ["Episode", episodeNumber], ["Filler", row.filler ? "Yes" : ""], ["Recap", row.recap ? "Yes" : ""]].filter(([, value]) => value), sections: [{ title: "Series", kind: "shows", items: series }], raw: row };
+        return { type: "episode", source: "MyAnimeList (Tenrai)", title: row.title || ref.title || `Episode ${episodeNumber}`, subtitle: `${seriesTitle} · Episode ${episodeNumber}`, image: row.images?.jpg?.image_url || "", url: row.url, description: clean(row.synopsis || ""), facts: [["Aired", row.aired?.from || row.aired], ["Rating", row.score ? `★ ${row.score}` : ""], ["Episode", episodeNumber], ["Filler", row.filler ? "Yes" : ""], ["Recap", row.recap ? "Yes" : ""]].filter(([, value]) => value), sections: [{ title: "Series", kind: "shows", items: series }], raw: row };
       }
       if (ref.extra?.source === "kitsu") {
         const episodeId = String(ref.id), response = await get(`https://kitsu.io/api/edge/episodes/${encode(episodeId)}?include=media`, settings), row = response.data, attrs = row?.attributes || {};

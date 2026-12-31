@@ -3,7 +3,7 @@
   const providers = [
     {"key":"tvmaze","name":"TVmaze","categories":["series"],"keyRequired":false,"domain":"api.tvmaze.com","altNames":["enterprise-api.tvmaze.com","static.tvmaze.com","tvmaze.com","www.tvmaze.com"]},
     {"key":"anilist","name":"AniList","categories":["series","movie"],"keyRequired":false,"domain":"graphql.anilist.co"},
-    {"key":"jikan","name":"MyAnimeList (Jikan)","categories":["series","movie"],"keyRequired":false,"domain":"api.jikan.moe","note":"Anime catalogue, episode, staff and character data from MyAnimeList via Jikan."},
+    {"key":"jikan","name":"MyAnimeList (Tenrai)","categories":["series","movie"],"keyRequired":false,"domain":"api.tenrai.org","note":"Anime catalogue, episode, staff and character data from MyAnimeList via Tenrai, which replaces the closed Jikan API."},
     {"key":"kitsu","name":"Kitsu","categories":["series","movie"],"keyRequired":false,"domain":"kitsu.io","accept":"application/vnd.api+json","altNames":["www.kitsu.io","media.kitsu.io","media.kitsu.app"],"note":"Anime catalogue and episode data from Kitsu."},
     {"key":"tmdb","name":"The Movie Database","categories":["movie","series"],"keyRequired":true,"keyUrl":"https://www.themoviedb.org/settings/api","domain":"api.themoviedb.org","altNames":["themoviedb.org","www.themoviedb.org","api.tmdb.org"],"note":"Paste the v3 API key or the v4 read access token."},
     {"key":"tvdb","name":"TheTVDB","categories":["series","movie"],"keyRequired":true,"keyUrl":"https://thetvdb.com/api-information","domain":"api4.thetvdb.com","note":"Paste your TheTVDB v4 API key."},
