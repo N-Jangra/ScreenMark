@@ -94,7 +94,7 @@
       const response = await nativeHttp.request({
         url, method, headers, data: options.body || null,
         // Read as text so the payload can be size-checked before JSON parsing.
-        responseType: "text", connectTimeout: Math.min(15000, Number(options.timeoutMs) || 15000), readTimeout: Number(options.timeoutMs) || 20000, disableRedirects: !options.followRedirect
+        responseType: "text", connectTimeout: Number(options.connectTimeoutMs) || Math.min(15000, Number(options.timeoutMs) || 15000), readTimeout: Number(options.timeoutMs) || 20000, disableRedirects: !options.followRedirect
       });
       const status = Number(response?.status || 0);
       if (status >= 400) throw Object.assign(new Error(`${status} ${response.statusText || "Metadata request failed"}`), { status });
@@ -258,13 +258,13 @@
       return { ...(session?.cookie ? { Cookie: session.cookie } : {}), ...(session?.userAgent ? { "User-Agent": session.userAgent } : {}) };
     } catch (_) { return {}; }
   }
-  // Jikan allows ~3 requests/second: search and trending calls queue behind each other, and after two network-level failures
+  // MyAnimeList data comes from Tenrai (Jikan v4 shapes; the public Jikan API closed on 1 October 2026). It allows 120 requests/minute: search and trending calls queue behind each other, and after two network-level failures
   // in a row it fails fast for a few minutes (the host is frequently unreachable) instead of hanging every screen.
   let jikanQueue = Promise.resolve(), jikanLastAt = 0, jikanFailures = 0, jikanDownUntil = 0;
   const jikanSlot = task => {
     const run = jikanQueue.then(async () => {
-      if (Date.now() < jikanDownUntil) throw new Error("MyAnimeList (Jikan) is unreachable right now. Try again in a few minutes or use another source.");
-      const wait = Math.max(0, 400 - (Date.now() - jikanLastAt)); if (wait) await new Promise(resolve => setTimeout(resolve, wait));
+      if (Date.now() < jikanDownUntil) throw new Error("MyAnimeList (Tenrai) is unreachable right now. Try again in a few minutes or use another source.");
+      const wait = Math.max(0, 500 - (Date.now() - jikanLastAt)); if (wait) await new Promise(resolve => setTimeout(resolve, wait));
       jikanLastAt = Date.now();
       try { const value = await task(); jikanFailures = 0; return value; }
       catch (error) { if (!error?.status) { jikanFailures += 1; if (jikanFailures >= 1) jikanDownUntil = Date.now() + 3 * 60 * 1000; } throw error; }
@@ -272,7 +272,7 @@
     jikanQueue = run.catch(() => {});
     return run;
   };
-  const sourceJson = async (sourceKey, url, settings = {}, extra = {}) => sourceKey === "jikan" ? jikanSlot(() => sourceJsonNow(sourceKey, url, settings, { timeoutMs: 8000, ...extra })) : sourceJsonNow(sourceKey, url, settings, extra);
+  const sourceJson = async (sourceKey, url, settings = {}, extra = {}) => sourceKey === "jikan" ? jikanSlot(() => sourceJsonNow(sourceKey, url, settings, { timeoutMs: 8000, connectTimeoutMs: 4000, ...extra })) : sourceJsonNow(sourceKey, url, settings, extra);
   const sourceJsonNow = async (sourceKey, url, settings = {}, extra = {}) => requestJson(url, { ...settings, ...extra, headers: { ...(await providerSessionHeaders(sourceKey)), ...(extra.headers || {}) } });
   const sourceText = async (sourceKey, url, settings = {}, extra = {}) => requestText(url, { ...settings, ...extra, headers: { ...(await providerSessionHeaders(sourceKey)), ...(extra.headers || {}) } });
   const tmdbAuth = key => key.length > 40 ? { headers: { Authorization: `Bearer ${key}` } } : { query: `api_key=${encodeURIComponent(key)}` };
@@ -361,7 +361,7 @@
     jikan: async (query, category, settings) => {
       try { return await jikanDirectSearch(query, category, settings); }
       catch (error) {
-        if (error?.status) throw error; // an HTTP answer from Jikan is a real answer; only an unreachable host uses the mirror
+        if (error?.status && Number(error.status) < 500) throw error; // a 4xx is a real answer; an unreachable or failing server uses the mirror
         const rows = await searchers.anilist(query, category, settings);
         const mirrored = rows.filter(row => Number(row.idMal) > 0).map(row => ({ ...row, source: "jikan", providerId: String(row.idMal), via: "AniList", url: `https://myanimelist.net/anime/${row.idMal}` }));
         if (!mirrored.length) throw error;
@@ -371,7 +371,7 @@
     jikanDirect: async (query, category, settings) => {
       // Series search covers TV, ONA and OVA releases; the movie tab only wants movies.
       const typeParam = category === "movie" ? "&type=movie" : "";
-      const data = await sourceJson("jikan", `https://api.jikan.moe/v4/anime?q=${encode(query)}${typeParam}&limit=20&sfw=true`, settings);
+      const data = await sourceJson("jikan", `https://api.tenrai.org/v1/anime?q=${encode(query)}${typeParam}&limit=20&sfw=true`, settings);
       return (data.data || []).filter(row => category === "movie" ? true : !/^(movie|music)$/i.test(row.type || "")).map(row => result("jikan", category, row.mal_id, row.title_english || row.title || row.title_japanese, {
         year: row.year || String(row.aired?.from || row.year || "").slice(0, 4), image: row.images?.webp?.large_image_url || row.images?.jpg?.large_image_url || row.images?.webp?.image_url || "",
         description: textFromHtml(row.synopsis), rating: row.score || 0, genres: (row.genres || []).map(genre => genre.name).filter(Boolean), goal: category === "series" ? Number(row.episodes) || 0 : 0,
@@ -633,11 +633,11 @@
       })).filter(row => row.title && row.image);
       const noun = category === "movie" ? "anime movies" : "anime";
       const [top, popular] = await Promise.all([
-        sourceJson("jikan", `https://api.jikan.moe/v4/top/anime?type=${type}&filter=${category === "movie" ? "bypopularity" : "airing"}&limit=24&sfw=true`, settings).catch(() => ({})),
-        category === "movie" ? Promise.resolve({}) : new Promise(resolve => setTimeout(resolve, 450)).then(() => sourceJson("jikan", `https://api.jikan.moe/v4/seasons/now?filter=tv&limit=24&sfw=true`, settings)).catch(() => ({}))
+        sourceJson("jikan", `https://api.tenrai.org/v1/top/anime?type=${type}&filter=${category === "movie" ? "bypopularity" : "airing"}&limit=24&sfw=true`, settings).catch(() => ({})),
+        category === "movie" ? Promise.resolve({}) : new Promise(resolve => setTimeout(resolve, 450)).then(() => sourceJson("jikan", `https://api.tenrai.org/v1/seasons/now?filter=tv&limit=24&sfw=true`, settings)).catch(() => ({}))
       ]);
       if (!rows(top).length && !rows(popular).length) {
-        // api.jikan.moe unreachable: show the same MyAnimeList titles through AniList (it carries each title's MAL id).
+        // Tenrai unreachable: show the same MyAnimeList titles through AniList (it carries each title's MAL id).
         const list = async sort => {
           const gql = `query{Page(perPage:24){media(type:ANIME,format_in:${anilistFormats(category)},sort:${sort},isAdult:false){${ANILIST_FIELDS}}}}`;
           const data = await requestJson("https://graphql.anilist.co", { ...settings, method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ query: gql }) });

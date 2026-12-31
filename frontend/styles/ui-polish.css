@@ -1327,9 +1327,6 @@ html[data-lowend=true] body[data-page="achievements"] .analytics-page-heading,
 html[data-lowend=true] body[data-page="sync"] .sync-page > .analytics-page-heading,
 html[data-lowend=true] body[data-page="thumbnails"] .sync-page > .analytics-page-heading{-webkit-backdrop-filter:none !important;backdrop-filter:none !important}
 
-/* Franchise groups on the profile. */
-.franchise-name { margin:10px 16px 6px; font-size:.86rem; }
-.franchise-name small { font-weight:500; color:var(--muted); margin-left:6px; }
 
 /* Metadata sync coverage */
 .sync-coverage { display:grid; gap:8px; padding:14px 16px; border:1px solid var(--line); border-radius:16px; background:var(--surface); }

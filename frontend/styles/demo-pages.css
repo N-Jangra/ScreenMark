@@ -759,7 +759,7 @@ body[data-theme="light"] .profile-identity h2 { color: #fff; }
 .favorite-picker-none { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 11px; border: 1px dashed var(--d-line2); border-radius: 10px; }
 .favorite-picker-none button { flex: none; padding: 8px 12px; border: 0; border-radius: 99px; background: var(--d-gold); color: var(--d-gold-fg); font-size: 11px; font-weight: 800; }
 .profile-list-page { position: relative; display: flex; flex-direction: column; gap: 0; min-height: calc(100dvh - 76px); padding-top: env(safe-area-inset-top); padding-bottom: calc(142px + env(safe-area-inset-bottom)); }
-.profile-page.profile-list-page { overflow: visible; }
+.profile-page.profile-list-page { overflow: visible; gap: 0; }
 .profile-list-header { position: sticky; top: 0; z-index: 20; display: grid; grid-template-columns: 42px minmax(0,1fr) auto; align-items: center; min-height: 54px; margin-bottom: 10px; padding: 0 10px; border-bottom: 1px solid var(--d-line2); background: var(--d-glass); backdrop-filter: blur(18px); }
 .profile-list-header button { display: grid; place-items: center; width: 34px; height: 34px; border: 0; border-radius: 8px; background: transparent; color: var(--d-t1); }
 .profile-list-header button svg { width: 22px; height: 22px; }

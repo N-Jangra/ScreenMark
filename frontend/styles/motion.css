@@ -107,15 +107,11 @@ html[data-lowend=true] .bottom-bar[data-bg="glass"]{backdrop-filter:blur(14px) s
 
 /* Bloom (Settings → Appearance): the soft accent glow of the Steam charts page, on every page and link. */
 html[data-bloom=true]{--bloom:0 0 10px color-mix(in srgb,var(--accent) 75%,transparent)}
-html[data-bloom=true] body a:not(.button){text-shadow:var(--bloom)}
-html[data-bloom=true] body :is(h1,h2){text-shadow:0 0 14px color-mix(in srgb,var(--accent) 55%,transparent)}
 html[data-bloom=true] body :is(.watchlist-tabs,.detail-tabs,.stats-media-tabs,.screenmark-media-tabs,.explore-mode-tabs) button:is(.active,.on)::after,
 html[data-bloom=true] body .steam-tab.active::after{box-shadow:var(--bloom)}
-html[data-bloom=true] body :is(.status-tab.on,.screenmark-media-tabs .lens-tab.on,.header-type .lens-tab.on){text-shadow:var(--bloom);box-shadow:0 8px 12px -10px var(--accent)}
+html[data-bloom=true] body :is(.status-tab.on,.screenmark-media-tabs .lens-tab.on,.header-type .lens-tab.on){box-shadow:0 8px 12px -10px var(--accent)}
 html[data-bloom=true] body :is(.button.primary,.library-chip.active,.steam-chip.active,button.ios-pill.active,.entry-status-option.active,.ss-tab.is-active){box-shadow:0 0 14px color-mix(in srgb,var(--accent) 55%,transparent)}
 html[data-bloom=true] body .nav-button.active svg{filter:drop-shadow(0 0 6px var(--accent))}
 /* Top bars: page headers glow like the bottom bar, and so does the open tab of every top tab row. */
 html[data-bloom=true] body :is(.topbar,.profile-list-header,.detail-page-heading,.settings-page-heading,.setup-header) svg{filter:drop-shadow(0 0 6px var(--accent))}
-html[data-bloom=true] body :is(.topbar,.profile-list-header,.detail-page-heading,.settings-page-heading,.setup-header) :is(h1,h2,.eyebrow){text-shadow:var(--bloom)}
-html[data-bloom=true] body :is(.watchlist-tabs,.detail-tabs,.stats-media-tabs,.screenmark-media-tabs,.status-tabs,.ss-tabs,.header-type) button:is(.active,.on,.is-active){text-shadow:var(--bloom)}
 html[data-bloom=true] body .progress-line span,html[data-bloom=true] body .watchlist-card-progress i,html[data-bloom=true] body .library-row-bar i{box-shadow:var(--bloom)}

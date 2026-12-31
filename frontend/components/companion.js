@@ -1,4 +1,4 @@
-// App lock, release reminders, the home-screen widget and franchise grouping. The same file is used by both apps.
+// App lock, release reminders, the home-screen widget. The same file is used by both apps.
 (() => {
   const plugin = () => window.Capacitor?.Plugins?.Companion;
   let host = null, timer = 0, sentReminders = "", sentWidget = "";
@@ -79,22 +79,6 @@
     };
   };
 
-  // ---- Franchises ----
-  const franchiseOf = item => String(item.franchise ?? item.facts?.franchise ?? "").trim();
-  const franchises = items => {
-    const groups = new Map();
-    items.forEach(item => {
-      const name = franchiseOf(item); if (!name) return;
-      const key = name.toLocaleLowerCase();
-      if (!groups.has(key)) groups.set(key, { name, items: [] });
-      groups.get(key).items.push(item);
-    });
-    const year = item => Number(String(item.releaseDate || item.facts?.released || item.year || "").match(/(?:19|20)\d{2}/)?.[0]) || 9999;
-    return [...groups.values()].map(group => {
-      const ordered = group.items.sort((a, b) => year(a) - year(b) || String(a.title).localeCompare(String(b.title)));
-      return { name: group.name, items: ordered, done: ordered.filter(item => /^completed$/i.test(item.status || "")).length };
-    }).sort((a, b) => b.items.length - a.items.length || a.name.localeCompare(b.name));
-  };
 
   // ---- Native bridge ----
   const send = async () => {
@@ -133,5 +117,8 @@
     setTimeout(send, 8000);
   };
 
-  window.SplitAppCompanion = Object.freeze({ init, changed, toggle, reminders, widget, franchiseOf, franchises });
+  // The Franchise or series field on Add / Edit: what was typed, or else the name the source supplied.
+  const franchiseOf = item => String(item.franchise ?? item.facts?.franchise ?? "").trim();
+
+  window.SplitAppCompanion = Object.freeze({ init, changed, toggle, reminders, widget, franchiseOf });
 })();

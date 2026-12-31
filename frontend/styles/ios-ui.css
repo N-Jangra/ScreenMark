@@ -598,3 +598,7 @@ html[data-show-scrollbars="true"] *::-webkit-scrollbar{display:block!important;w
 html[data-show-scrollbars="false"]{scrollbar-width:none!important;scrollbar-gutter:auto!important}
 html[data-show-scrollbars="false"]::-webkit-scrollbar,html[data-show-scrollbars="false"] body::-webkit-scrollbar{display:none!important;width:0!important;height:0!important}
 html[data-show-scrollbars="true"]{scrollbar-width:thin!important}
+
+/* Add form: the field after the description needs its own space, and the number fields sit directly in their card. */
+.add-desc + .add-entry-field { margin-top: 12px; }
+body .add-entry-form .add-entry-number-grid { padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
