@@ -36,4 +36,4 @@ Run `npm run serve` from the app root for a local browser preview. Browser previ
 
 `components/motion-studio.js` (0.2.7) is the preview, speed slider and Replay on the Animations page, styled by `styles/motion-studio.css`.
 
-`components/companion.js` (0.2.6) feeds App lock settings, release reminders, the home-screen widget and franchise grouping to the native Companion plugin.
+`components/companion.js` (0.2.6) feeds App lock settings, release reminders, the home-screen widget to the native Companion plugin.
