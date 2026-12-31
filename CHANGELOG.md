@@ -20,6 +20,7 @@ All notable changes are recorded here. The project follows [Keep a Changelog](ht
 - MyAnimeList searches and titles also load through AniList when the server answers with an error, not only when it cannot be reached, and the wait before switching is shorter.
 - Removed the extra space above and below the search bar on the Shows, Movies and favorites pages.
 - The underline of the open tab no longer blinks when an episode or season is marked, or when a page is redrawn.
+- Version metadata is 1.0.0 (Android versionCode 10000).
 
 ## [0.2.7] — 2026-12-29
 

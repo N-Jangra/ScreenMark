@@ -1,6 +1,6 @@
 {
   "name": "screenmark",
-  "version": "0.2.7",
+  "version": "1.0.0",
   "description": "ScreenMark media tracker",
   "main": "frontend/app.js",
   "scripts": {
