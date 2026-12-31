@@ -30,5 +30,17 @@
       replay();
     });
   }
+  // Pages are redrawn as HTML, which restarts CSS animations. A redrawn tab bar whose open tab did not change is marked as still.
+  if (typeof MutationObserver !== "undefined" && typeof document !== "undefined" && document.body) {
+    const bars = ".watchlist-tabs,.detail-tabs,.stats-media-tabs,.screenmark-media-tabs,.explore-mode-tabs,.status-tabs,.steam-tabs,.ss-tabs";
+    const seen = new WeakMap(), lastOpen = new Map();
+    new MutationObserver(() => document.querySelectorAll(bars).forEach(bar => {
+      const open = [...bar.querySelectorAll("button")].findIndex(button => button.matches(".active,.on,.is-active"));
+      const name = bar.classList[0];
+      if (!seen.has(bar)) { if (lastOpen.get(name) === open) bar.classList.add("ms-still"); }
+      else if (seen.get(bar) !== open) bar.classList.remove("ms-still");
+      seen.set(bar, open); lastOpen.set(name, open);
+    })).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
+  }
   window.SplitAppMotion = Object.freeze({ html, replay, speedOf });
 })();
